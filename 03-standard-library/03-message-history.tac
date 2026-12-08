@@ -32,17 +32,10 @@ Procedure {
         -- Get the conversation history (message_history in pydantic-ai terms)
         local history = MessageHistory.get()
 
-        -- Count messages (Python list doesn't support # operator in Lua).
-        -- python.iter(...) may yield either (value) or (index, value) depending on adapter.
         local count = 0
-        for a, b in python.iter(history) do
-            local msg = b or a
+        for _, message in ipairs(history) do
             count = count + 1
-            local role = nil
-            local content = nil
-            pcall(function() role = msg.role end)
-            pcall(function() content = msg.content end)
-            Log.info("Message " .. count, {role = role, content = content})
+            Log.info("Message " .. count, {role = message.role, content = message.content})
         end
 
         Log.info("Conversation history", {length = count})

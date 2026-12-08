@@ -38,7 +38,7 @@ If the request is unclear, choose "other".
 -- The LLM classifier retries if the predicted value isn't in the allowed class set.
 -- With temporal mocks, we can simulate an invalid first attempt followed by a valid one.
 Mocks {
-  support_triage_llm = {
+  support_triage_llm_1 = {
     temporal = {
       {value = "Maybe", confidence = 0.2},
       {value = "billing", confidence = 0.91}
