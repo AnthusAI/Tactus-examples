@@ -43,7 +43,7 @@ Shows how to manage conversation history with the MessageHistory primitive. This
 - Manually injecting system messages with `MessageHistory.inject_system()`
 - Appending user messages with `MessageHistory.append()`
 - Retrieving full conversation history with `MessageHistory.get()`
-- Iterating through messages with `python.iter()`
+- Iterating through messages with `ipairs()`
 - Tracking conversation length and message roles
 - Clearing history when needed with `MessageHistory.clear()`
 

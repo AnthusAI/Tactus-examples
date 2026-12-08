@@ -102,6 +102,9 @@ Quantitative assessments: running evaluations over datasets, metrics, thresholds
 ### [06-advanced-features](06-advanced-features/)
 Advanced capabilities: tools, MCP integration, sub-procedures, and custom models. This chapter also introduces the context-efficient one-tool gateway pattern, where one self-documenting MCP tool exposes focused application APIs on demand. _Examples coming soon._
 
+### [07-policy](07-policy/)
+Policy: rules that decide which tool calls, model calls, approvals and file writes a procedure may make, written by the procedure's author in a `Policy` block and tightened by an operator's policy file. Includes limits that remember what already happened, approvals, and history that survives a pause.
+
 ## For Tactus-web Integration
 
 This repository is designed to be ingested by the Tactus-web build process. See [README-INGESTION.md](README-INGESTION.md) for details on the ingestion pipeline and frontmatter requirements.

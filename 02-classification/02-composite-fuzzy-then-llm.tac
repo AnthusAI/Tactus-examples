@@ -53,7 +53,7 @@ Procedure {
 
 -- Deterministic model response for CI-safe specs.
 Mocks {
-  support_triage_llm_fallback = {
+  support_triage_llm_fallback_1 = {
     returns = {value = "bug", confidence = 0.93}
   }
 }
