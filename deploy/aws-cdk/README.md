@@ -205,7 +205,7 @@ Context options (`-c name=value`):
 
 ### Start the execution
 
-Start exactly one execution per inbox. A stable execution name makes a second start fail with `DurableExecutionAlreadyStartedException` instead of creating a duplicate consumer. The stack prints the whole command as the `StartExecutionCommand` output:
+Start exactly one execution per inbox. A stable execution name makes a second start return the same execution ARN instead of creating a duplicate consumer (on real AWS the asynchronous second invoke answered 202 with the existing execution, and only one execution existed). The stack prints the whole command as the `StartExecutionCommand` output:
 
 ```bash
 aws cloudformation describe-stacks --stack-name TactusEventDrivenDesk \
@@ -254,7 +254,7 @@ aws logs tail "$(aws cloudformation describe-stacks --stack-name TactusEventDriv
 The forwarder logs one line per EventBridge event, with the stored flag and the callback it completed. Errors from SQS messages are logged with the message id. The reactive function's log group (`ReactiveFunctionLogGroupName`) shows each invocation and replay. To list the running execution:
 
 ```bash
-aws lambda list-durable-executions-by-function --function-name <FunctionName>:live
+aws lambda list-durable-executions-by-function --function-name <FunctionName>
 ```
 
 The refund event above produces a reply on the outbound queue. The outbox paces the `email` channel at one message per minute, so allow a minute. Then read the sender's log:
@@ -295,18 +295,15 @@ This deletes the function, table, queues, rules and log groups, including everyt
 
 ### What has and has not been verified
 
-Verified, without AWS credentials:
+Verified on real AWS (`cdk deploy TactusEventDrivenDesk`, us-east-2, 9 December 2026, Tactus installed from `claude/track-b-b7`):
 
-- Both stacks synthesize with `cdk synth`, and the assertion tests pass, including the image build context containing only the procedure and the two forwarder modules.
-- The event mapping, the forwarder's batch failure handling (standard and FIFO) and the outbound sender, against fake clients.
-- The forwarder with the real `InboxForwarder` and the adapter's in-memory store, including a callback that is already gone and a callback error that must be retried.
-- The chapter's `.tac` is byte-identical to Tactus `examples/86-reactive-refund-desk.tac`, and its specifications pass with `tactus test --mock`.
-- The error codes `ResourceNotFoundException` and `CallbackTimeoutException` that the adapter treats as benign are both declared for `SendDurableExecutionCallbackSuccess` in the botocore Lambda service model (botocore 1.44.21), as is `DurableExecutionAlreadyStartedException` for `Invoke` and the `DurableExecutionName` parameter (1 to 64 characters of letters, digits, hyphens and underscores).
+- The stack deploys: image build, DynamoDB table, both queues, both EventBridge rules, the forwarder and the sender.
+- The container runtime resolves the module-level `handler` of `reactive_lambda_handler`, and the reactive execution starts under the stable name `refund-desk-main`. Starting it a second time returned the same execution ARN, and only one execution existed.
+- A message sent to the inbound SQS queue, and an event sent to the default bus with source `tactus.demo`, each reached the forwarder, were stored in the inbox table, and woke the idle execution with a real `SendDurableExecutionCallbackSuccess`. The history shows `CallbackSucceeded` on `reactive_wake_00000`, then the observe, handler and outbox-drain steps for each event.
+- Both events produced a policy-approved reply on the outbound queue, and the sender logged `Outbound message channel=email id=refund-reply-m-1041 ...` and, a minute later (the email channel is paced at one message per minute), `refund-reply-m-1042`.
+- Between events the execution registers a wake callback and stops. Its 60 second idle timeout fired as `CallbackTimedOut`, the execution ran one short invocation, and registered the next wake.
 
-Not verified against real AWS (nothing here was deployed):
+Not verified against real AWS:
 
-- `cdk deploy`, the image build, and the image running as a durable function, including the container runtime resolving the module-level `handler` of `reactive_lambda_handler`.
-- A real `--durable-execution-name` start, the stable-name duplicate refusal, and the execution idling and waking on a real callback.
-- The IAM permissions, in particular `SendDurableExecutionCallbackSuccess` on the function ARN and `:*`, and the permissions of the durable execution role on DynamoDB and SQS.
-- The EventBridge to Lambda delivery, the SQS partial batch responses, and the log lines shown above.
-- The behavior of a durable execution when AWS reaches its time or operation ceilings, and costs.
+- The heartbeat and the 15 minute `mail_feed_went_quiet` silence rule, the FIFO queue options, and the dead-letter queues.
+- A durable execution reaching AWS's time or operation ceilings, and costs over days.
