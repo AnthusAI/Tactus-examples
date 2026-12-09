@@ -1,0 +1,80 @@
+AI agent detected
+/private/var/folders/5m/jg8ql7p16q7gvhmrtxtx0glh0000gn/T/tmpd7e1_irq/lib/program.js:1:64029
+INFO Modifying an existing lambda to use durability will trigger a resource replacement (Construct Annotations)
+   TactusDurableLongRunning/DurableProcedureFunction
+   Acknowledge with 'Annotation::aws-lambda:Function.DurableConfig'
+
+✨  Synthesis time: 2.31s
+
+TactusDurableLongRunning: start: Building ApprovalForwarderFunction/Code
+TactusDurableLongRunning: success: Built ApprovalForwarderFunction/Code
+TactusDurableLongRunning: start: Building TactusDurableLongRunning Template
+TactusDurableLongRunning: success: Built TactusDurableLongRunning Template
+TactusDurableLongRunning: start: Building DurableProcedureFunction/AssetImage
+TactusDurableLongRunning: start: Publishing ApprovalForwarderFunction/Code (current_account-current_region-6c97d5bd)
+TactusDurableLongRunning: start: Publishing TactusDurableLongRunning Template (current_account-current_region-5dbc236f)
+TactusDurableLongRunning: success: Published ApprovalForwarderFunction/Code (current_account-current_region-6c97d5bd)
+TactusDurableLongRunning: success: Published TactusDurableLongRunning Template (current_account-current_region-5dbc236f)
+TactusDurableLongRunning: success: Built DurableProcedureFunction/AssetImage
+TactusDurableLongRunning: start: Publishing DurableProcedureFunction/AssetImage (current_account-current_region-8d08f19d)
+The push refers to repository [712236451410.dkr.ecr.us-east-2.amazonaws.com/cdk-hnb659fds-container-assets-712236451410-us-east-2]
+fbd5a6f0396a: Waiting
+70a858e8affd: Waiting
+310e71c11526: Waiting
+b7dac06aa757: Waiting
+5812d068116d: Waiting
+82131453617a: Waiting
+1d913d87977b: Waiting
+a983a44f7294: Waiting
+8d9d6ade196f: Waiting
+310e71c11526: Waiting
+b7dac06aa757: Waiting
+5812d068116d: Waiting
+82131453617a: Waiting
+1d913d87977b: Waiting
+a983a44f7294: Waiting
+8d9d6ade196f: Waiting
+fbd5a6f0396a: Waiting
+70a858e8affd: Waiting
+fbd5a6f0396a: Waiting
+70a858e8affd: Waiting
+310e71c11526: Waiting
+b7dac06aa757: Waiting
+5812d068116d: Waiting
+82131453617a: Waiting
+1d913d87977b: Waiting
+a983a44f7294: Waiting
+8d9d6ade196f: Waiting
+70a858e8affd: Waiting
+310e71c11526: Waiting
+b7dac06aa757: Waiting
+5812d068116d: Waiting
+1d913d87977b: Waiting
+a983a44f7294: Pushed
+fbd5a6f0396a: Pushed
+310e71c11526: Pushed
+b7dac06aa757: Pushed
+8d9d6ade196f: Pushed
+5812d068116d: Pushed
+82131453617a: Pushed
+1d913d87977b: Pushed
+70a858e8affd: Pushed
+daa50d8dae32d30045b583d9f0704ed9d297d0ae8404ea7ba627fb496726e9cb: digest: sha256:ba0f167f9505bd0b944f7d28991666799c6b895da9a680e1a6819a585a8e10cc size: 2082
+TactusDurableLongRunning: success: Published DurableProcedureFunction/AssetImage (current_account-current_region-8d08f19d)
+TactusDurableLongRunning: creating CloudFormation changeset...
+TactusDurableLongRunning: deploying... [1/1]
+
+✅  TactusDurableLongRunning
+
+✨  Deployment time: 54.5s
+
+Outputs:
+TactusDurableLongRunning.ApprovalEndpointUrl = https://6liwrhnatd6hwnrdli5lxvh6ui0qhpyc.lambda-url.us-east-2.on.aws/
+TactusDurableLongRunning.ApprovalTokenSecretArn = arn:aws:secretsmanager:us-east-2:712236451410:secret:ApprovalToken1E4E52FB-1kJNwTvJEqpj-31PlXF
+TactusDurableLongRunning.FunctionName = TactusDurableLongRunning-DurableProcedureFunction4-tou6niiCRKeQ
+TactusDurableLongRunning.FunctionQualifier = live
+Stack ARN:
+arn:aws:cloudformation:us-east-2:712236451410:stack/TactusDurableLongRunning/45138600-f3df-11f1-9c1c-0a1760b423fb
+
+✨  Total time: 193.78s
+

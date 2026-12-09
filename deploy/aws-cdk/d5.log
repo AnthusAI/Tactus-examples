@@ -1,0 +1,100 @@
+AI agent detected
+/private/var/folders/5m/jg8ql7p16q7gvhmrtxtx0glh0000gn/T/tmpj0a5e4ku/lib/program.js:1:64029
+INFO Modifying an existing lambda to use durability will trigger a resource replacement (Construct Annotations)
+   TactusDurableLongRunning/DurableProcedureFunction
+   Acknowledge with 'Annotation::aws-lambda:Function.DurableConfig'
+
+✨  Synthesis time: 2.99s
+
+TactusDurableLongRunning: start: Building TactusDurableLongRunning Template
+TactusDurableLongRunning: success: Built TactusDurableLongRunning Template
+TactusDurableLongRunning: start: Building DurableProcedureFunction/AssetImage
+TactusDurableLongRunning: start: Publishing TactusDurableLongRunning Template (current_account-current_region-5cc180b7)
+TactusDurableLongRunning: success: Published TactusDurableLongRunning Template (current_account-current_region-5cc180b7)
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 434B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for public.ecr.aws/lambda/python:3.13
+#2 DONE 0.6s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 65B done
+#3 DONE 0.0s
+
+#4 [internal] load build context
+#4 transferring context: 3.40kB done
+#4 DONE 0.0s
+
+#5 [1/4] FROM public.ecr.aws/lambda/python:3.13@sha256:c43ba2faa516dab57f13cd55aa8b9a7f78a428a8befa3c58d41c02055ccd1228
+#5 resolve public.ecr.aws/lambda/python:3.13@sha256:c43ba2faa516dab57f13cd55aa8b9a7f78a428a8befa3c58d41c02055ccd1228 done
+#5 DONE 0.0s
+
+#6 [2/4] RUN if echo "tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@feature/durable-lambda-track-a" | grep -q "git+"; then dnf install -y git && dnf clean all; fi
+#6 CACHED
+
+#7 [3/4] RUN pip install --no-cache-dir "tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@feature/durable-lambda-track-a"
+#7 CACHED
+
+#8 [4/4] COPY procedure.tac /var/task/procedure.tac
+#8 DONE 0.0s
+
+#9 exporting to image
+#9 exporting layers 0.0s done
+#9 exporting manifest sha256:9c584b645be4e695c5f84d3de55ea12032cde9be7206c390fe49448022e8f0a8 done
+#9 exporting config sha256:74a3d34da9f2cd9d62a7fd610d9d78819bd6d71be73b3d4e5717a1eba0eee2e7 done
+#9 naming to docker.io/library/cdkasset-fb82e8b148f20be7fc579a8647b937d8b211c839ee3b3a4adbed89f96120d561:latest done
+#9 DONE 0.0s
+TactusDurableLongRunning: success: Built DurableProcedureFunction/AssetImage
+TactusDurableLongRunning: start: Publishing DurableProcedureFunction/AssetImage (current_account-current_region-967d4528)
+The push refers to repository [712236451410.dkr.ecr.us-east-2.amazonaws.com/cdk-hnb659fds-container-assets-712236451410-us-east-2]
+5812d068116d: Waiting
+4e482922b156: Waiting
+050172d61941: Waiting
+5ca6dc3eb41f: Waiting
+121888788a28: Waiting
+0dd375d74ee9: Waiting
+1218ee81a7ff: Waiting
+8477fbfca5ca: Waiting
+67a44ea81412: Waiting
+121888788a28: Waiting
+0dd375d74ee9: Waiting
+1218ee81a7ff: Waiting
+8477fbfca5ca: Waiting
+67a44ea81412: Waiting
+5812d068116d: Waiting
+4e482922b156: Waiting
+050172d61941: Waiting
+5ca6dc3eb41f: Waiting
+5ca6dc3eb41f: Layer already exists
+121888788a28: Waiting
+0dd375d74ee9: Layer already exists
+1218ee81a7ff: Layer already exists
+8477fbfca5ca: Layer already exists
+67a44ea81412: Layer already exists
+5812d068116d: Layer already exists
+4e482922b156: Layer already exists
+050172d61941: Layer already exists
+121888788a28: Waiting
+121888788a28: Pushed
+fb82e8b148f20be7fc579a8647b937d8b211c839ee3b3a4adbed89f96120d561: digest: sha256:9c584b645be4e695c5f84d3de55ea12032cde9be7206c390fe49448022e8f0a8 size: 2082
+TactusDurableLongRunning: success: Published DurableProcedureFunction/AssetImage (current_account-current_region-967d4528)
+TactusDurableLongRunning: creating CloudFormation changeset...
+TactusDurableLongRunning: deploying... [1/1]
+
+✅  TactusDurableLongRunning
+
+✨  Deployment time: 60s
+
+Outputs:
+TactusDurableLongRunning.ApprovalEndpointUrl = https://6liwrhnatd6hwnrdli5lxvh6ui0qhpyc.lambda-url.us-east-2.on.aws/
+TactusDurableLongRunning.ApprovalTokenSecretArn = arn:aws:secretsmanager:us-east-2:712236451410:secret:ApprovalToken1E4E52FB-1kJNwTvJEqpj-31PlXF
+TactusDurableLongRunning.FunctionName = TactusDurableLongRunning-DurableProcedureFunction4-tou6niiCRKeQ
+TactusDurableLongRunning.FunctionQualifier = live
+Stack ARN:
+arn:aws:cloudformation:us-east-2:712236451410:stack/TactusDurableLongRunning/45138600-f3df-11f1-9c1c-0a1760b423fb
+
+✨  Total time: 79.15s
+
