@@ -19,7 +19,7 @@ Stack outputs: `FunctionName`, `FunctionQualifier` (`live`), `ApprovalEndpointUr
 
 ## Before you start
 
-You need an AWS account with credentials configured, a region where Lambda durable functions are available, Docker (to build the image), Node.js with the AWS CDK CLI (`npm install -g aws-cdk`), and Python 3.11 or newer. The agent in the example uses OpenAI, so you also need an OpenAI API key.
+You need an AWS account with credentials configured, a region where Lambda durable functions are available, Docker (to build the image), Node.js with the AWS CDK CLI (`npm install -g aws-cdk@latest`; an older CLI fails with "Cloud assembly schema version mismatch" against the newer `aws-cdk-lib` in `requirements.txt`), and Python 3.11 or newer. The agent in the example uses OpenAI, so you also need an OpenAI API key.
 
 Store the key in Secrets Manager once:
 
