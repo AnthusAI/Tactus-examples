@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_ecr_assets as ecr_assets
 from aws_cdk import aws_iam as iam
@@ -80,14 +81,22 @@ class DurableLongRunningStack(Stack):
             version=self.procedure_function.current_version,
         )
 
-        self.approval_token_secret = secretsmanager.Secret(
+        self.approver_pool = cognito.UserPool(
             self,
-            "ApprovalToken",
-            description="Bearer token required by the Tactus approval endpoint",
-            generate_secret_string=secretsmanager.SecretStringGenerator(
-                exclude_punctuation=True, password_length=40
-            ),
+            "ApproverPool",
+            self_sign_up_enabled=False,
+            sign_in_aliases=cognito.SignInAliases(username=True, email=True),
+            auto_verify=cognito.AutoVerifiedAttrs(email=True),
+            password_policy=cognito.PasswordPolicy(min_length=12),
+            account_recovery=cognito.AccountRecovery.EMAIL_ONLY,
             removal_policy=RemovalPolicy.DESTROY,
+        )
+        self.approver_client = self.approver_pool.add_client(
+            "ApproverClient",
+            generate_secret=False,
+            auth_flows=cognito.AuthFlow(user_password=True),
+            access_token_validity=Duration.hours(1),
+            prevent_user_existence_errors=True,
         )
 
         self.approval_forwarder_function = lambda_.Function(
@@ -99,7 +108,8 @@ class DurableLongRunningStack(Stack):
             timeout=Duration.seconds(15),
             memory_size=256,
             environment={
-                "APPROVAL_TOKEN_SECRET_ARN": self.approval_token_secret.secret_arn,
+                "COGNITO_REGION": self.region,
+                "COGNITO_CLIENT_ID": self.approver_client.user_pool_client_id,
                 "APPROVAL_TABLE_NAME": self.approval_table.table_name,
             },
             log_group=logs.LogGroup(
@@ -109,7 +119,6 @@ class DurableLongRunningStack(Stack):
                 removal_policy=RemovalPolicy.DESTROY,
             ),
         )
-        self.approval_token_secret.grant_read(self.approval_forwarder_function)
         self.approval_table.grant_read_write_data(self.approval_forwarder_function)
         self.approval_forwarder_function.add_to_role_policy(
             iam.PolicyStatement(
@@ -127,4 +136,5 @@ class DurableLongRunningStack(Stack):
         CfnOutput(self, "FunctionName", value=self.procedure_function.function_name)
         CfnOutput(self, "FunctionQualifier", value=FUNCTION_ALIAS_NAME)
         CfnOutput(self, "ApprovalEndpointUrl", value=approval_function_url.url.rstrip("/"))
-        CfnOutput(self, "ApprovalTokenSecretArn", value=self.approval_token_secret.secret_arn)
+        CfnOutput(self, "ApproverUserPoolId", value=self.approver_pool.user_pool_id)
+        CfnOutput(self, "ApproverClientId", value=self.approver_client.user_pool_client_id)

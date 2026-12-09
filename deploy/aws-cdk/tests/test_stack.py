@@ -81,7 +81,7 @@ def test_approval_forwarder_may_send_callback_success_only(template):
     assert "SendDurableExecutionCallbackFailure" not in serialized_template
 
 
-def test_approval_endpoint_is_a_function_url_on_the_forwarder_with_a_token_secret(template):
+def test_approval_endpoint_is_a_function_url_on_the_forwarder_that_knows_the_user_pool_client(template):
     template.resource_count_is("AWS::Lambda::Url", 1)
     template.has_resource_properties("AWS::Lambda::Url", {"AuthType": "NONE"})
     template.has_resource_properties(
@@ -89,10 +89,27 @@ def test_approval_endpoint_is_a_function_url_on_the_forwarder_with_a_token_secre
         {
             "Handler": "approval_forwarder.handler",
             "Runtime": "python3.13",
-            "Environment": {"Variables": {"APPROVAL_TOKEN_SECRET_ARN": Match.any_value()}},
+            "Environment": {
+                "Variables": {
+                    "COGNITO_CLIENT_ID": Match.any_value(),
+                    "COGNITO_REGION": Match.any_value(),
+                }
+            },
         },
     )
-    template.resource_count_is("AWS::SecretsManager::Secret", 1)
+    template.resource_count_is("AWS::SecretsManager::Secret", 0)
+
+
+def test_people_sign_in_through_an_invitation_only_user_pool(template):
+    template.resource_count_is("AWS::Cognito::UserPool", 1)
+    template.has_resource_properties(
+        "AWS::Cognito::UserPool",
+        {"AdminCreateUserConfig": {"AllowAdminCreateUserOnly": True}},
+    )
+    template.has_resource_properties(
+        "AWS::Cognito::UserPoolClient",
+        {"GenerateSecret": False, "ExplicitAuthFlows": Match.array_with(["ALLOW_USER_PASSWORD_AUTH"])},
+    )
 
 
 def test_stack_outputs_match_the_documented_names(template):
@@ -101,7 +118,8 @@ def test_stack_outputs_match_the_documented_names(template):
         "FunctionName",
         "FunctionQualifier",
         "ApprovalEndpointUrl",
-        "ApprovalTokenSecretArn",
+        "ApproverUserPoolId",
+        "ApproverClientId",
     }
     assert outputs["FunctionQualifier"]["Value"] == "live"
 

@@ -10,12 +10,12 @@ This stack runs the procedure in [`function/procedure.tac`](function/procedure.t
 | --- | --- |
 | Durable Lambda function (container image, Python 3.13 base) | Runs the procedure with `tactus[aws-durable]`. The handler is `tactus.adapters.aws_durable.lambda_handler.handler`, which loads `procedure.tac` from `TACTUS_PROCEDURE_PATH`. Execution timeout 2 days, history kept 14 days. |
 | Alias `live` | Durable functions are invoked by a version or alias, never by the bare name. |
-| Approval forwarder (Lambda with a function URL) | `POST /callbacks/<callback_id>` forwards the answer to `SendDurableExecutionCallbackSuccess`. Requires a bearer token. |
-| Secrets Manager secret | The generated bearer token for the approval endpoint. |
+| Approval forwarder (Lambda with a function URL) | `POST /callbacks/<callback_id>` forwards the answer to `SendDurableExecutionCallbackSuccess`. Requires a signed-in approver (a Cognito access token as the bearer token). |
+| Cognito user pool and app client | Invitation-only approver accounts. Sign-up is off; you create each person. |
 
 The procedure ships as a container image because Tactus and its dependencies are larger than the 250 MB limit for zip-packaged functions.
 
-Stack outputs: `FunctionName`, `FunctionQualifier` (`live`), `ApprovalEndpointUrl`, `ApprovalTokenSecretArn`.
+Stack outputs: `FunctionName`, `FunctionQualifier` (`live`), `ApprovalEndpointUrl`, `ApproverUserPoolId`, `ApproverClientId`.
 
 ## Before you start
 
@@ -72,7 +72,20 @@ The line contains `callback_id=...`. The function's log group name is generated 
 
 ## The approvals page
 
-Open the `ApprovalEndpointUrl` output in a browser. The page asks for the approval token once (the secret named by `ApprovalTokenSecretArn`, kept only in that tab) and then lists every request that is waiting for a person: `Human.approve`, `input`, `review` and `select` get their own controls, anything else takes a JSON answer. Answering sends the same `POST /callbacks/<callback_id>` described above, so `curl` keeps working.
+Open the `ApprovalEndpointUrl` output in a browser and sign in with an approver account (see below). The page lists every request that is waiting for a person: `Human.approve`, `input`, `review` and `select` get their own controls, anything else takes a JSON answer. Answering sends the same `POST /callbacks/<callback_id>` described below, and the request then shows who answered and when.
+
+### Approver accounts
+
+Nobody can sign up on their own. Create each approver, who gets a temporary password by email and chooses a new one at first sign-in:
+
+```bash
+POOL_ID=$(aws cloudformation describe-stacks --stack-name TactusDurableLongRunning \
+  --query "Stacks[0].Outputs[?OutputKey=='ApproverUserPoolId'].OutputValue" --output text)
+aws cognito-idp admin-create-user --user-pool-id "$POOL_ID" --username ryan \
+  --user-attributes Name=email,Value=ryan@example.com Name=email_verified,value=true
+```
+
+The page signs in directly against Cognito with the username and password (the app client allows `USER_PASSWORD_AUTH`), and sends the resulting access token as the bearer token. The forwarder asks Cognito who the token belongs to on every request, so expired, revoked and other-pool tokens are refused (`401`). Every signed-in approver can answer every request. Per-request authorization and a two-approver rule are not built yet.
 
 Requests appear because the function image sets `TACTUS_APPROVAL_HANDLER=pending_approvals:record_notice`, which writes each `ApprovalNotice` to a DynamoDB table (pay per request, entries expire after 30 days). The forwarder reads that table for `GET /requests` and marks a request answered after it completes the callback. If the table write fails, the execution fails instead of waiting on a request nobody can see. The page is a convenience over the endpoint: the callback itself stays the source of truth.
 
@@ -81,10 +94,11 @@ Requests appear because the function image sets `TACTUS_APPROVAL_HANDLER=pending
 ```bash
 APPROVAL_URL=$(aws cloudformation describe-stacks --stack-name TactusDurableLongRunning \
   --query "Stacks[0].Outputs[?OutputKey=='ApprovalEndpointUrl'].OutputValue" --output text)
-TOKEN_ARN=$(aws cloudformation describe-stacks --stack-name TactusDurableLongRunning \
-  --query "Stacks[0].Outputs[?OutputKey=='ApprovalTokenSecretArn'].OutputValue" --output text)
-APPROVAL_TOKEN=$(aws secretsmanager get-secret-value --secret-id "$TOKEN_ARN" \
-  --query SecretString --output text)
+CLIENT_ID=$(aws cloudformation describe-stacks --stack-name TactusDurableLongRunning \
+  --query "Stacks[0].Outputs[?OutputKey=='ApproverClientId'].OutputValue" --output text)
+APPROVAL_TOKEN=$(aws cognito-idp initiate-auth --auth-flow USER_PASSWORD_AUTH --client-id "$CLIENT_ID" \
+  --auth-parameters USERNAME=ryan,PASSWORD='...' \
+  --query AuthenticationResult.AccessToken --output text)
 
 curl -X POST "${APPROVAL_URL%/}/callbacks/<callback_id>" \
   -H "authorization: Bearer $APPROVAL_TOKEN" \
@@ -92,7 +106,7 @@ curl -X POST "${APPROVAL_URL%/}/callbacks/<callback_id>" \
   -d '{"approved": true}'
 ```
 
-`ApprovalEndpointUrl` ends with a slash, so strip it as shown (the endpoint also tolerates a doubled slash). The endpoint answers `200` when the callback was completed, `401` without the right token, `410` for a callback that has timed out or was already answered, and `400` for a body that is not JSON or for a callback id that is not a real one (the Lambda API reports `InvalidParameterValueException`). Send `{"approved": false}` to reject. If nobody answers within 24 hours, the procedure's own `timeout` and `default` reject it.
+`ApprovalEndpointUrl` ends with a slash, so strip it as shown (the endpoint also tolerates a doubled slash). The endpoint answers `200` when the callback was completed, `401` without a valid access token (the token lasts one hour), `410` for a callback that has timed out or was already answered, and `400` for a body that is not JSON or for a callback id that is not a real one (the Lambda API reports `InvalidParameterValueException`). Send `{"approved": false}` to reject. If nobody answers within 24 hours, the procedure's own `timeout` and `default` reject it.
 
 You can skip the endpoint and complete the callback directly. For example, with the AWS SDK for Python:
 
@@ -112,7 +126,7 @@ After approval the function waits out `cooling_off_until` (default 2030-01-01, s
 cdk destroy
 ```
 
-This removes the functions, the endpoint, the token secret and the log groups. It does not delete your OpenAI secret.
+This removes the functions, the endpoint, the approver user pool, the approvals table and the log groups. It does not delete your OpenAI secret.
 
 ## Run the tests
 
@@ -132,7 +146,7 @@ Verified on real AWS (deployed with `cdk deploy`, region us-east-2, 9 December 2
 - The Lambda container runtime accepts the module-level `handler` of `tactus.adapters.aws_durable.lambda_handler`, and the durable decorator works inside the image.
 - Invoking `$FUNCTION_NAME:live` asynchronously starts a durable execution, and `list-durable-executions-by-function` shows it (with the bare function name, not the alias).
 - The approval pause: the execution saves a callback, writes the `Durable approval requested: callback_id=...` line to CloudWatch in JSON log format, and stops. Its history shows `CallbackStarted` and then no invocation until the answer arrives.
-- A real `POST /callbacks/<callback_id>` with the bearer token returns 200 and resumes the execution. Without the token it returns 401, with a body that is not JSON 400, with a made-up id 400, and for an answered callback 410.
+- A real `POST /callbacks/<callback_id>` with the shared bearer token (used before Cognito sign-in replaced it, so the sign-in path itself has not been run on AWS) returns 200 and resumes the execution. Without the token it returns 401, with a body that is not JSON 400, with a made-up id 400, and for an answered callback 410.
 - The timed wait (`Procedure.defer`): the history shows `WaitStarted`, then no Lambda invocation for the 2 minutes 40 seconds of the wait, then `WaitSucceeded` and `ExecutionSucceeded` with `{"approved": true, ...}`.
 - The callback timeout path: with a 45 second approval timeout and no answer, the history shows `CallbackTimedOut`, and the procedure finishes with its `default` (`approved` false) without reaching the timed wait.
 - Each resume replays the procedure body (the workflow function starts again), but the approval callback is created only once per execution.

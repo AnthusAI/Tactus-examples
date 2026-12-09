@@ -1,5 +1,4 @@
 import base64
-import hmac
 import json
 import os
 import re
@@ -10,7 +9,8 @@ import boto3
 from botocore.exceptions import ClientError
 
 CALLBACK_PATH_PATTERN = re.compile(r"^/+callbacks/([A-Za-z0-9_\-=+/.]{1,2048})$")
-TOKEN_SECRET_ARN_ENVIRONMENT_VARIABLE = "APPROVAL_TOKEN_SECRET_ARN"
+REGION_ENVIRONMENT_VARIABLE = "COGNITO_REGION"
+CLIENT_ID_ENVIRONMENT_VARIABLE = "COGNITO_CLIENT_ID"
 TABLE_NAME_ENVIRONMENT_VARIABLE = "APPROVAL_TABLE_NAME"
 PAGE_PATH = Path(__file__).with_name("approvals.html")
 MAXIMUM_RESULT_BYTES = 256 * 1024
@@ -22,15 +22,13 @@ CLIENT_ERROR_CODE_TO_STATUS = {
     "TooManyRequestsException": 429,
 }
 
-cached_approval_token = None
-
 
 def create_lambda_client():
     return boto3.client("lambda")
 
 
-def create_secrets_client():
-    return boto3.client("secretsmanager")
+def create_cognito_client():
+    return boto3.client("cognito-idp", region_name=os.environ[REGION_ENVIRONMENT_VARIABLE])
 
 
 def load_approval_table():
@@ -70,39 +68,32 @@ def list_requests():
                 "expires_at_epoch": int(item.get("expires_at_epoch", 0)),
                 "notice": json.loads(item.get("notice_json", "{}")),
                 "answer": json.loads(item["answer_json"]) if "answer_json" in item else None,
+                "answered_at": int(item["answered_at"]) if "answered_at" in item else None,
+                "answered_by": item.get("answered_by"),
             }
         )
     requests.sort(key=lambda request: request["created_at"], reverse=True)
     return requests
 
 
-def mark_answered(callback_identifier, answer):
+def mark_answered(callback_identifier, answer, person):
     approval_table = load_approval_table()
     if approval_table is None:
         return
     try:
         approval_table.update_item(
             Key={"callback_id": callback_identifier},
-            UpdateExpression="SET #status = :answered, answer_json = :answer, answered_at = :now",
+            UpdateExpression="SET #status = :answered, answer_json = :answer, answered_at = :now, answered_by = :by",
             ExpressionAttributeNames={"#status": "status"},
             ExpressionAttributeValues={
                 ":answered": "answered",
                 ":answer": json.dumps(answer),
                 ":now": int(time.time()),
+                ":by": person,
             },
         )
     except Exception:  # The callback is already completed; the list is a convenience.
         pass
-
-
-def load_approval_token():
-    global cached_approval_token
-    if cached_approval_token is None:
-        secret_response = create_secrets_client().get_secret_value(
-            SecretId=os.environ[TOKEN_SECRET_ARN_ENVIRONMENT_VARIABLE]
-        )
-        cached_approval_token = secret_response["SecretString"]
-    return cached_approval_token
 
 
 def build_response(status_code, body):
@@ -113,14 +104,28 @@ def build_response(status_code, body):
     }
 
 
-def is_authorized(headers):
+def authenticate(headers):
+    """Returns the signed-in person for a valid Cognito access token, else None.
+
+    Cognito itself checks the token (signature, expiry, revocation, and that it belongs to
+    this user pool), so the function needs no JWT library.
+    """
     authorization_header = {name.lower(): value for name, value in (headers or {}).items()}.get(
         "authorization", ""
     )
     scheme, _, presented_token = authorization_header.partition(" ")
     if scheme.lower() != "bearer" or not presented_token:
-        return False
-    return hmac.compare_digest(presented_token.encode(), load_approval_token().encode())
+        return None
+    try:
+        user = create_cognito_client().get_user(AccessToken=presented_token)
+    except ClientError:
+        return None
+    attributes = {item["Name"]: item["Value"] for item in user.get("UserAttributes", [])}
+    return {
+        "username": user["Username"],
+        "sub": attributes.get("sub", ""),
+        "email": attributes.get("email", ""),
+    }
 
 
 def decode_request_body(event):
@@ -136,9 +141,17 @@ def handler(event, context):
         raw_path = event.get("rawPath", "")
         if raw_path.strip("/") == "":
             return build_page_response()
+        if raw_path.rstrip("/") == "/config":
+            return build_response(
+                200,
+                {
+                    "region": os.environ[REGION_ENVIRONMENT_VARIABLE],
+                    "client_id": os.environ[CLIENT_ID_ENVIRONMENT_VARIABLE],
+                },
+            )
         if raw_path.rstrip("/") == "/requests":
-            if not is_authorized(event.get("headers")):
-                return build_response(401, {"error": "Missing or invalid bearer token"})
+            if not authenticate(event.get("headers")):
+                return build_response(401, {"error": "Sign in required"})
             return build_response(200, {"requests": list_requests()})
     if request_http.get("method") != "POST":
         return build_response(405, {"error": "Use POST /callbacks/<callback_id>"})
@@ -147,8 +160,9 @@ def handler(event, context):
     if not path_match:
         return build_response(404, {"error": "Use POST /callbacks/<callback_id>"})
 
-    if not is_authorized(event.get("headers")):
-        return build_response(401, {"error": "Missing or invalid bearer token"})
+    person = authenticate(event.get("headers"))
+    if not person:
+        return build_response(401, {"error": "Sign in required"})
 
     try:
         request_body = decode_request_body(event)
@@ -172,5 +186,5 @@ def handler(event, context):
             {"error": error_code or "ClientError"},
         )
 
-    mark_answered(callback_identifier, parsed_answer)
+    mark_answered(callback_identifier, parsed_answer, person)
     return build_response(200, {"callback_id": callback_identifier, "status": "sent"})

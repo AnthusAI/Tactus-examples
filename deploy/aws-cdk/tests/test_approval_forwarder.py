@@ -6,19 +6,31 @@ import approval_forwarder
 import pytest
 from botocore.exceptions import ClientError
 
-EXPECTED_TOKEN = "expected-secret-token"
+EXPECTED_TOKEN = "valid-access-token"
 
 
 @pytest.fixture
 def stubbed_clients(monkeypatch):
-    monkeypatch.setenv("APPROVAL_TOKEN_SECRET_ARN", "arn:aws:secretsmanager:us-east-1:1:secret:t")
-    monkeypatch.setattr(approval_forwarder, "cached_approval_token", None)
+    monkeypatch.setenv("COGNITO_REGION", "us-east-2")
+    monkeypatch.setenv("COGNITO_CLIENT_ID", "client-1")
     stubbed_lambda_client = MagicMock()
-    stubbed_secrets_client = MagicMock()
-    stubbed_secrets_client.get_secret_value.return_value = {"SecretString": EXPECTED_TOKEN}
+    stubbed_cognito_client = MagicMock()
+
+    def get_user(AccessToken):
+        if AccessToken != EXPECTED_TOKEN:
+            raise ClientError({"Error": {"Code": "NotAuthorizedException"}}, "GetUser")
+        return {
+            "Username": "ryan",
+            "UserAttributes": [
+                {"Name": "sub", "Value": "sub-1"},
+                {"Name": "email", "Value": "ryan@example.test"},
+            ],
+        }
+
+    stubbed_cognito_client.get_user.side_effect = get_user
     monkeypatch.setattr(approval_forwarder, "create_lambda_client", lambda: stubbed_lambda_client)
-    monkeypatch.setattr(approval_forwarder, "create_secrets_client", lambda: stubbed_secrets_client)
-    return stubbed_lambda_client, stubbed_secrets_client
+    monkeypatch.setattr(approval_forwarder, "create_cognito_client", lambda: stubbed_cognito_client)
+    return stubbed_lambda_client, stubbed_cognito_client
 
 
 def build_event(
@@ -90,13 +102,19 @@ def test_authorization_header_name_is_case_insensitive(stubbed_clients):
     assert approval_forwarder.handler(event, None)["statusCode"] == 200
 
 
-def test_token_is_read_from_secrets_manager_once(stubbed_clients):
-    _, stubbed_secrets_client = stubbed_clients
+def test_the_token_is_checked_by_cognito_on_every_request(stubbed_clients):
+    _, stubbed_cognito_client = stubbed_clients
 
     approval_forwarder.handler(build_event(), None)
     approval_forwarder.handler(build_event(), None)
 
-    stubbed_secrets_client.get_secret_value.assert_called_once()
+    assert stubbed_cognito_client.get_user.call_count == 2
+
+
+def test_get_config_gives_the_page_its_sign_in_settings_without_a_token(stubbed_clients):
+    response = approval_forwarder.handler(build_get_event("/config", token=None), None)
+
+    assert json.loads(response["body"]) == {"region": "us-east-2", "client_id": "client-1"}
 
 
 def test_wrong_method_and_wrong_path_are_rejected(stubbed_clients):
@@ -198,6 +216,8 @@ def test_get_requests_lists_newest_first(stubbed_clients, monkeypatch):
                 "created_at": 2,
                 "notice_json": '{"request_type": "approve"}',
                 "answer_json": '{"approved": true}',
+                "answered_at": 5,
+                "answered_by": {"username": "ryan"},
             },
         ]
     )
@@ -207,6 +227,8 @@ def test_get_requests_lists_newest_first(stubbed_clients, monkeypatch):
     assert [request["callback_id"] for request in body["requests"]] == ["new", "old"]
     assert body["requests"][0]["answer"] == {"approved": True}
     assert body["requests"][0]["notice"]["request_type"] == "approve"
+    assert body["requests"][0]["answered_by"] == {"username": "ryan"}
+    assert body["requests"][0]["answered_at"] == 5
 
 
 def test_a_successful_answer_marks_the_request_answered(stubbed_clients, monkeypatch):
@@ -215,6 +237,11 @@ def test_a_successful_answer_marks_the_request_answered(stubbed_clients, monkeyp
     response = approval_forwarder.handler(build_event(callback_identifier="abc123"), None)
     assert response["statusCode"] == 200
     assert table.updates[0]["Key"] == {"callback_id": "abc123"}
+    assert table.updates[0]["ExpressionAttributeValues"][":by"] == {
+        "username": "ryan",
+        "sub": "sub-1",
+        "email": "ryan@example.test",
+    }
     assert json.loads(table.updates[0]["ExpressionAttributeValues"][":answer"]) == {
         "approved": True
     }
