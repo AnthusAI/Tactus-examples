@@ -278,7 +278,7 @@ table = boto3.resource("dynamodb").Table("<InboxTableName>")
 DynamoDbReactiveStore(table, "refund-desk").request_stop()
 ```
 
-The stop flag stays in the table. Before starting a new execution on the same inbox, call `clear_stop_request()` on the store. Then:
+The stop flag stays in the table. Before starting a new execution on the same inbox, call `clear_stop_request()` on the store. If you tear the stack down while the execution is still running, stop it first with `aws lambda stop-durable-execution --durable-execution-arn <arn>`: on real AWS, `cdk destroy` otherwise fails deleting the function version ("Exceeded attempts to wait") and leaves the stack in `DELETE_FAILED`. Then:
 
 ```bash
 cdk destroy TactusEventDrivenDesk
