@@ -100,6 +100,22 @@ boto3.client("lambda").send_durable_execution_callback_success(
 
 After approval the function waits out `cooling_off_until` (default 2030-01-01, so pass a nearer date in the payload to see it finish) and returns `{"approved": true, "announcement": "..."}`.
 
+## Approve from a page
+
+The stack also deploys an approvals page, so you do not need the log line or `curl`. The `ApprovalHostUrl` output is its address.
+
+```bash
+HOST_URL=$(aws cloudformation describe-stacks --stack-name TactusDurableLongRunning \
+  --query "Stacks[0].Outputs[?OutputKey=='ApprovalHostUrl'].OutputValue" --output text)
+echo "$HOST_URL"
+```
+
+Open that address and paste the same approval token used for the endpoint (read it as shown under "Approve"). The page lists every approval request, newest first, with Approve and Deny buttons and an optional note. Deciding completes the same durable callback as the endpoint does, with `{"approved": true}` or `{"approved": false}`.
+
+How it works: a subscription filter on the procedure's log group sends each `Durable approval requested` line to a small recorder function, which writes the callback id into a DynamoDB table (`PendingApprovalsTable`). The page's own function reads that table and records each decision, and the note, next to the request. A request that was already answered or has timed out shows as `expired`.
+
+Limits of this first version: one shared token, so the page cannot tell who decided; and it shows the callback id and the log line's detail, not the full request text. Per-person sign-in and the richer HITL request panels are the next step. Not yet run on real AWS.
+
 ## Tear down
 
 ```bash

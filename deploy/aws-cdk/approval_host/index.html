@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tactus approvals</title>
+<style>
+  :root { --page-background:#f6f7f9; --panel-background:#fff; --panel-border:#dfe3e8; --text-primary:#1b2230; --text-secondary:#5b6575; --accent-color:#2f5bea; --approve-color:#1f8a4c; --deny-color:#c23b3b; }
+  @media (prefers-color-scheme: dark) { :root { --page-background:#12161d; --panel-background:#1a2029; --panel-border:#2c3542; --text-primary:#e8ecf2; --text-secondary:#9aa6b8; --accent-color:#7a9bff; --approve-color:#4cc27f; --deny-color:#ee7777; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,sans-serif; background:var(--page-background); color:var(--text-primary); }
+  header { display:flex; justify-content:space-between; align-items:center; padding:12px 20px; border-bottom:1px solid var(--panel-border); background:var(--panel-background); }
+  header h1 { font-size:16px; margin:0; }
+  button { font:inherit; cursor:pointer; }
+  main { display:grid; grid-template-columns:minmax(240px,340px) 1fr; gap:16px; padding:16px 20px; align-items:start; }
+  @media (max-width:760px) { main { grid-template-columns:1fr; } }
+  .panel { background:var(--panel-background); border:1px solid var(--panel-border); border-radius:10px; }
+  .panel h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-secondary); margin:0; padding:12px 14px; border-bottom:1px solid var(--panel-border); }
+  .queue-item { display:block; width:100%; text-align:left; background:none; border:0; border-bottom:1px solid var(--panel-border); padding:12px 14px; color:inherit; }
+  .queue-item[aria-current="true"] { background:color-mix(in srgb,var(--accent-color) 12%,transparent); }
+  .queue-item .secondary-line { color:var(--text-secondary); font-size:13px; word-break:break-all; }
+  .status-pill { float:right; font-size:12px; padding:1px 8px; border-radius:999px; border:1px solid var(--panel-border); }
+  .status-pill.approved { color:var(--approve-color); } .status-pill.denied { color:var(--deny-color); }
+  .detail-body, .sign-in-body, .empty-message { padding:16px; }
+  .empty-message { color:var(--text-secondary); text-align:center; }
+  .callback-identifier { font:13px ui-monospace,monospace; word-break:break-all; color:var(--text-secondary); }
+  textarea, input { width:100%; padding:8px; margin-top:12px; font:inherit; color:inherit; background:var(--page-background); border:1px solid var(--panel-border); border-radius:6px; }
+  .action-row { display:flex; gap:10px; margin-top:12px; }
+  .action-row button { padding:8px 18px; border-radius:6px; border:0; color:#fff; }
+  .approve-button { background:var(--approve-color); } .deny-button { background:var(--deny-color); }
+  button:disabled { opacity:.45; cursor:default; }
+  .error-message { color:var(--deny-color); margin-top:10px; min-height:1.4em; }
+  .sign-out-button { background:none; border:1px solid var(--panel-border); color:var(--text-secondary); border-radius:6px; padding:4px 10px; }
+</style>
+</head>
+<body>
+<header><h1>Tactus approvals</h1><button class="sign-out-button" id="sign-out-button" hidden>Sign out</button></header>
+<div id="sign-in-view" class="panel" style="max-width:420px;margin:40px auto;">
+  <h2>Sign in</h2>
+  <div class="sign-in-body">
+    <div>Paste the approval token (the ApprovalTokenSecretArn secret in Secrets Manager).</div>
+    <input id="token-input" type="password" autocomplete="off" aria-label="Approval token">
+    <div class="action-row"><button class="approve-button" id="sign-in-button">Continue</button></div>
+    <div class="error-message" id="sign-in-error"></div>
+  </div>
+</div>
+<main id="approvals-view" hidden>
+  <section class="panel"><h2>Approvals</h2><div id="queue-list"></div></section>
+  <section class="panel" id="detail-panel"></section>
+</main>
+<script>
+  const TOKEN_STORAGE_KEY = "tactus-approval-token";
+  let approvals = [];
+  let selectedCallbackIdentifier = null;
+
+  const signInView = document.getElementById("sign-in-view");
+  const approvalsView = document.getElementById("approvals-view");
+  const signOutButton = document.getElementById("sign-out-button");
+
+  function readToken() { return sessionStorage.getItem(TOKEN_STORAGE_KEY); }
+
+  async function callApi(method, path, body) {
+    const response = await fetch(path, {
+      method: method,
+      headers: { authorization: "Bearer " + readToken(), "content-type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    const parsedBody = await response.json().catch(function () { return {}; });
+    if (!response.ok) { throw Object.assign(new Error(parsedBody.error || response.statusText), { status: response.status }); }
+    return parsedBody;
+  }
+
+  function showSignedOut() {
+    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    signInView.hidden = false; approvalsView.hidden = true; signOutButton.hidden = true;
+  }
+
+  async function refreshApprovals() {
+    try {
+      approvals = (await callApi("GET", "/api/approvals")).approvals;
+    } catch (error) {
+      if (error.status === 401) { showSignedOut(); document.getElementById("sign-in-error").textContent = "That token was not accepted."; return false; }
+      throw error;
+    }
+    if (!approvals.some(function (approval) { return approval.callback_id === selectedCallbackIdentifier; })) {
+      const firstPending = approvals.find(function (approval) { return approval.status === "pending"; });
+      selectedCallbackIdentifier = firstPending ? firstPending.callback_id : (approvals[0] || {}).callback_id || null;
+    }
+    signInView.hidden = true; approvalsView.hidden = false; signOutButton.hidden = false;
+    renderQueue(); renderDetail();
+    return true;
+  }
+
+  function formatTime(epochMilliseconds) { return epochMilliseconds ? new Date(epochMilliseconds).toLocaleString() : ""; }
+
+  function renderQueue() {
+    const queueList = document.getElementById("queue-list");
+    queueList.textContent = "";
+    if (!approvals.length) { queueList.innerHTML = '<div class="empty-message">No approvals yet.</div>'; return; }
+    approvals.forEach(function (approval) {
+      const item = document.createElement("button");
+      item.className = "queue-item";
+      item.setAttribute("aria-current", String(approval.callback_id === selectedCallbackIdentifier));
+      const pill = document.createElement("span");
+      pill.className = "status-pill " + approval.status; pill.textContent = approval.status;
+      const title = document.createElement("div"); title.textContent = "Approval requested";
+      const when = document.createElement("div"); when.className = "secondary-line"; when.textContent = formatTime(approval.requested_at_epoch_ms);
+      const identifier = document.createElement("div"); identifier.className = "secondary-line"; identifier.textContent = approval.callback_id.slice(0, 24) + "…";
+      item.append(pill, title, when, identifier);
+      item.addEventListener("click", function () { selectedCallbackIdentifier = approval.callback_id; renderQueue(); renderDetail(); });
+      queueList.appendChild(item);
+    });
+  }
+
+  function renderDetail() {
+    const detailPanel = document.getElementById("detail-panel");
+    const approval = approvals.find(function (candidate) { return candidate.callback_id === selectedCallbackIdentifier; });
+    detailPanel.textContent = "";
+    if (!approval) { detailPanel.innerHTML = '<div class="empty-message">Nothing selected.</div>'; return; }
+    const isPending = approval.status === "pending";
+    const body = document.createElement("div"); body.className = "detail-body";
+    const heading = document.createElement("h3"); heading.textContent = "Approval " + approval.status;
+    const identifier = document.createElement("div"); identifier.className = "callback-identifier"; identifier.textContent = approval.callback_id;
+    const detail = document.createElement("p"); detail.textContent = approval.detail || "";
+    const note = document.createElement("textarea"); note.placeholder = "Optional note, kept with the decision"; note.value = approval.note || ""; note.disabled = !isPending;
+    const actionRow = document.createElement("div"); actionRow.className = "action-row";
+    const approveButton = document.createElement("button"); approveButton.className = "approve-button"; approveButton.textContent = "Approve"; approveButton.disabled = !isPending;
+    const denyButton = document.createElement("button"); denyButton.className = "deny-button"; denyButton.textContent = "Deny"; denyButton.disabled = !isPending;
+    const errorMessage = document.createElement("div"); errorMessage.className = "error-message";
+    actionRow.append(approveButton, denyButton);
+    body.append(heading, identifier, detail, note, actionRow, errorMessage);
+    detailPanel.appendChild(body);
+
+    async function submitDecision(approved) {
+      approveButton.disabled = denyButton.disabled = true;
+      try {
+        await callApi("POST", "/api/approvals/" + encodeURIComponent(approval.callback_id) + "/decision", { approved: approved, note: note.value });
+      } catch (error) {
+        errorMessage.textContent = error.message === "CallbackTimeoutException" ? "This request already timed out or was answered." : "Could not send: " + error.message;
+      }
+      await refreshApprovals();
+    }
+    approveButton.addEventListener("click", function () { submitDecision(true); });
+    denyButton.addEventListener("click", function () { submitDecision(false); });
+  }
+
+  document.getElementById("sign-in-button").addEventListener("click", async function () {
+    const typedToken = document.getElementById("token-input").value.trim();
+    if (!typedToken) { return; }
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, typedToken);
+    document.getElementById("sign-in-error").textContent = "";
+    await refreshApprovals();
+  });
+  signOutButton.addEventListener("click", showSignedOut);
+
+  if (readToken()) { refreshApprovals(); }
+  setInterval(function () { if (readToken() && !approvalsView.hidden) { refreshApprovals(); } }, 10000);
+</script>
+</body>
+</html>

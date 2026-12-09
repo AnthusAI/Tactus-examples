@@ -82,7 +82,7 @@ def test_approval_forwarder_may_send_callback_success_only(template):
 
 
 def test_approval_endpoint_is_a_function_url_on_the_forwarder_with_a_token_secret(template):
-    template.resource_count_is("AWS::Lambda::Url", 1)
+    template.resource_count_is("AWS::Lambda::Url", 2)
     template.has_resource_properties("AWS::Lambda::Url", {"AuthType": "NONE"})
     template.has_resource_properties(
         "AWS::Lambda::Function",
@@ -102,6 +102,7 @@ def test_stack_outputs_match_the_documented_names(template):
         "FunctionQualifier",
         "ApprovalEndpointUrl",
         "ApprovalTokenSecretArn",
+        "ApprovalHostUrl",
     }
     assert outputs["FunctionQualifier"]["Value"] == "live"
 
@@ -117,3 +118,20 @@ def test_requirement_context_reaches_the_image_build_arguments(tmp_path):
         asset["source"].get("dockerBuildArgs") for asset in asset_manifest["dockerImages"].values()
     ]
     assert {"TACTUS_REQUIREMENT": "tactus[aws-durable]==9.9.9"} in build_arguments
+
+
+def test_pending_approvals_are_kept_in_an_on_demand_table(template):
+    template.has_resource_properties(
+        "AWS::DynamoDB::Table",
+        {"KeySchema": [{"AttributeName": "callback_id", "KeyType": "HASH"}], "BillingMode": "PAY_PER_REQUEST"},
+    )
+
+
+def test_the_approval_log_line_feeds_the_recorder(template):
+    template.has_resource_properties(
+        "AWS::Logs::SubscriptionFilter", {"FilterPattern": '"Durable approval requested"'}
+    )
+
+
+def test_the_approval_host_has_its_own_function_url_output(template):
+    assert "ApprovalHostUrl" in template.to_json()["Outputs"]
