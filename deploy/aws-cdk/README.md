@@ -120,20 +120,23 @@ The tests synthesize the stack and check the template (durable configuration, ro
 
 ## What has and has not been verified
 
-Verified:
+Verified on real AWS (account deployed with `cdk deploy`, region us-east-2, 9 December 2026):
 
-- `cdk synth` succeeds, and the unit tests above pass without AWS credentials.
-- The approval forwarder's behavior against a stubbed boto3 client, including every error mapping.
-- The procedure's specifications pass with `tactus test --mock`.
-- The Tactus side, the handler that this image runs, is tested against the durable SDK's local test runner in the Tactus repository.
+- `cdk bootstrap`, `cdk deploy` and the container image build (Python 3.13 base, `tactus[aws-durable]` installed from the `feature/durable-lambda-track-a` branch). The stack deploys in about 75 seconds after the image is pushed.
+- The Lambda container runtime accepts the module-level `handler` of `tactus.adapters.aws_durable.lambda_handler`, and the durable decorator works inside the image.
+- Invoking `$FUNCTION_NAME:live` asynchronously starts a durable execution, and `list-durable-executions-by-function` shows it (with the bare function name, not the alias).
+- The approval pause: the execution saves a callback, writes the `Durable approval requested: callback_id=...` line to CloudWatch in JSON log format, and stops. Its history shows `CallbackStarted` and then no invocation until the answer arrives.
+- A real `POST /callbacks/<callback_id>` with the bearer token returns 200 and resumes the execution. Without the token it returns 401, with a body that is not JSON 400, with a made-up id 400, and for an answered callback 410.
+- The timed wait (`Procedure.defer`): the history shows `WaitStarted`, then no Lambda invocation for the 2 minutes 40 seconds of the wait, then `WaitSucceeded` and `ExecutionSucceeded` with `{"approved": true, ...}`.
+- The callback timeout path: with a 45 second approval timeout and no answer, the history shows `CallbackTimedOut`, and the procedure finishes with its `default` (`approved` false) without reaching the timed wait.
+- Each resume replays the procedure body (the workflow function starts again), but the approval callback is created only once per execution.
 
-Not verified against real AWS (nothing here was deployed):
+These were run with a model-free copy of the procedure (the same approval and wait, with the drafting agent replaced by a fixed string), because the OpenAI key available for the run was rejected with a 401. The deployed stack with the real `procedure.tac` reaches the agent step, and the failure there is a clean, non-retried durable failure with the provider's error.
 
-- `cdk deploy`, the image build, and the image running as a durable function.
-- That the Lambda container runtime accepts the module-level `handler` of `tactus.adapters.aws_durable.lambda_handler` and the durable decorator inside the image.
-- That `$FUNCTION_NAME:live` invocation, `list-durable-executions-by-function`, and a real `SendDurableExecutionCallbackSuccess` resume the execution.
-- The IAM permissions for the forwarder (granted on the function ARN and `:*`) and for the function URL's public access.
-- That the `callback_id` log line shows up in CloudWatch with the JSON log format.
-- Region availability and costs.
+Not verified against real AWS:
+
+- The drafting agent step with a real model, and that a replay does not call the model again (checkpointing of the agent step is tested locally in the Tactus repository, not on AWS).
+- Weeks-long executions, and what happens at AWS's operation and time limits.
+- Costs beyond the observation that each invocation of the idle execution billed well under a second.
 
 The default `tactus[aws-durable]` requirement only works once a Tactus release contains the durable adapter.
