@@ -131,3 +131,7 @@ When adding examples:
 - [Tactus Main Repository](https://github.com/AnthusAI/Tactus)
 - [Tactus Website](https://github.com/AnthusAI/Tactus-web)
 - [Documentation](https://github.com/AnthusAI/Tactus/tree/main/docs)
+
+## Deployment demos
+
+The numbered chapters hold the examples that the website ingests. Deployment demos live under `deploy/` and are not ingested. [`deploy/aws-cdk/`](deploy/aws-cdk/README.md) deploys a long-running procedure with a human approval step as an AWS Lambda durable function.

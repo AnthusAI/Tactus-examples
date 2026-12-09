@@ -1,0 +1,7 @@
+{
+  "app": "python3 app.py",
+  "watch": {"include": ["**"], "exclude": ["README.md", "cdk*.json", "requirements*.txt", ".venv", "**/__pycache__", "tests"]},
+  "context": {
+    "@aws-cdk/aws-lambda:recognizeLayerVersion": true
+  }
+}
