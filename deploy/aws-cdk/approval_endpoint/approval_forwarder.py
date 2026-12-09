@@ -4,6 +4,7 @@ import os
 import re
 import time
 from pathlib import Path
+from urllib.parse import unquote
 
 import boto3
 from botocore.exceptions import ClientError
@@ -156,7 +157,9 @@ def handler(event, context):
     if request_http.get("method") != "POST":
         return build_response(405, {"error": "Use POST /callbacks/<callback_id>"})
 
-    path_match = CALLBACK_PATH_PATTERN.match(event.get("rawPath", ""))
+    # The page percent-encodes the id (callback ids are base64 and contain "/", "+" and "="), and a
+    # function URL passes the raw path through unchanged.
+    path_match = CALLBACK_PATH_PATTERN.match(unquote(event.get("rawPath", "")))
     if not path_match:
         return build_response(404, {"error": "Use POST /callbacks/<callback_id>"})
 

@@ -189,7 +189,7 @@ summary{cursor:pointer;color:var(--mut);font-size:13px}
     var det = document.getElementById("detail");
     var r = requests.filter(function (x) { return x.callback_id === selected; })[0];
     if (!r) { det.innerHTML = '<p class="note">Select a request.</p>'; return; }
-    var n = r.notice, st = stateOf(r), type = n.request_type, h = "";
+    var n = r.notice, st = stateOf(r), type = n.request_type === "approval" ? "approve" : n.request_type, h = "";
     h += "<div><h2>" + esc((n.message || "").split("\n")[0] || "Request") + '</h2><p class="meta">Human.' + esc(type) + (n.action_key ? " · action_key " + esc(n.action_key) : "") + "</p></div>";
     h += '<p class="msg">' + esc(n.message || "") + "</p>";
     h += "<dl><dt>Procedure</dt><dd>" + esc(n.procedure_id || "") + "</dd><dt>Step</dt><dd>" + esc(n.step_name || "") + "</dd><dt>callback_id</dt><dd>" + esc(r.callback_id) + "</dd>";

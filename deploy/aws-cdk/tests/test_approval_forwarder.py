@@ -214,7 +214,7 @@ def test_get_requests_lists_newest_first(stubbed_clients, monkeypatch):
                 "callback_id": "new",
                 "status": "answered",
                 "created_at": 2,
-                "notice_json": '{"request_type": "approve"}',
+                "notice_json": '{"request_type": "approval"}',
                 "answer_json": '{"approved": true}',
                 "answered_at": 5,
                 "answered_by": {"username": "ryan"},
@@ -226,7 +226,7 @@ def test_get_requests_lists_newest_first(stubbed_clients, monkeypatch):
     body = json.loads(response["body"])
     assert [request["callback_id"] for request in body["requests"]] == ["new", "old"]
     assert body["requests"][0]["answer"] == {"approved": True}
-    assert body["requests"][0]["notice"]["request_type"] == "approve"
+    assert body["requests"][0]["notice"]["request_type"] == "approval"
     assert body["requests"][0]["answered_by"] == {"username": "ryan"}
     assert body["requests"][0]["answered_at"] == 5
 
@@ -257,3 +257,23 @@ def test_a_rejected_callback_is_not_marked_answered(stubbed_clients, monkeypatch
     response = approval_forwarder.handler(build_event(), None)
     assert response["statusCode"] == 410
     assert table.updates == []
+
+
+def test_page_treats_the_request_type_tactus_sends_for_human_approve_as_an_approval():
+    # Tactus sends request_type "approval" for Human.approve. The page once matched only "approve",
+    # so real approvals showed a raw JSON box instead of Approve and Deny buttons.
+    page = approval_forwarder.PAGE_PATH.read_text(encoding="utf-8")
+    assert 'n.request_type === "approval" ? "approve"' in page
+
+
+def test_a_percent_encoded_callback_id_from_the_page_is_decoded_before_it_is_forwarded(stubbed_clients):
+    # Real callback ids are base64 and contain "/", "+" and "=". The page sends them through
+    # encodeURIComponent, so the function URL receives "%2F" and "%3D".
+    stubbed_lambda_client, _ = stubbed_clients
+
+    response = approval_forwarder.handler(build_event(raw_path="/callbacks/ab%2Fc%2Bd%3D%3D"), None)
+
+    assert response["statusCode"] == 200
+    stubbed_lambda_client.send_durable_execution_callback_success.assert_called_once_with(
+        CallbackId="ab/c+d==", Result=b'{"approved": true}'
+    )

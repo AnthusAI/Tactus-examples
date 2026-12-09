@@ -146,10 +146,23 @@ Verified on real AWS (deployed with `cdk deploy`, region us-east-2, 9 December 2
 - The Lambda container runtime accepts the module-level `handler` of `tactus.adapters.aws_durable.lambda_handler`, and the durable decorator works inside the image.
 - Invoking `$FUNCTION_NAME:live` asynchronously starts a durable execution, and `list-durable-executions-by-function` shows it (with the bare function name, not the alias).
 - The approval pause: the execution saves a callback, writes the `Durable approval requested: callback_id=...` line to CloudWatch in JSON log format, and stops. Its history shows `CallbackStarted` and then no invocation until the answer arrives.
-- A real `POST /callbacks/<callback_id>` with the shared bearer token (used before Cognito sign-in replaced it, so the sign-in path itself has not been run on AWS) returns 200 and resumes the execution. Without the token it returns 401, with a body that is not JSON 400, with a made-up id 400, and for an answered callback 410.
+- A real `POST /callbacks/<callback_id>` with the shared bearer token (the earlier run, before Cognito sign-in replaced it; the Cognito path is in the next section) returns 200 and resumes the execution. Without the token it returns 401, with a body that is not JSON 400, with a made-up id 400, and for an answered callback 410.
 - The timed wait (`Procedure.defer`): the history shows `WaitStarted`, then no Lambda invocation for the 2 minutes 40 seconds of the wait, then `WaitSucceeded` and `ExecutionSucceeded` with `{"approved": true, ...}`.
 - The callback timeout path: with a 45 second approval timeout and no answer, the history shows `CallbackTimedOut`, and the procedure finishes with its `default` (`approved` false) without reaching the timed wait.
 - Each resume replays the procedure body (the workflow function starts again), but the approval callback is created only once per execution.
+
+The approvals page and Cognito sign-in were verified on real AWS on 9 December 2026 (a second deployment, us-east-2). That run used a copy of `procedure.tac` without the drafting agent, because the OpenAI key available for the test was rejected by OpenAI (`AuthenticationError: Incorrect API key`), so **the model step was not exercised in this run**; the earlier run below covers it.
+
+- A user created with `admin-create-user` and a temporary password is in `FORCE_CHANGE_PASSWORD`. `InitiateAuth` with the temporary password returns the `NEW_PASSWORD_REQUIRED` challenge, `RespondToAuthChallenge` sets the new password and returns tokens, and the temporary password no longer works afterwards. Those are the same Cognito calls the page makes, and I ran them with the AWS CLI. I did not type the password into the page's sign-in form (no browser automation was available on that machine), so the form's own wiring is covered only by reading the code.
+- The durable execution paused at `Human.approve`, and the notice was written to DynamoDB (`status` pending) and listed by `GET /requests`.
+- With a real Cognito access token as the bearer token, the page listed the request and Approve completed the callback: the execution went to `SUCCEEDED` with `{"approved": true, ...}`, and the request showed `answered` with `answered_by` holding the username and email and the answer `{"approved": true}`.
+- The `curl` path with a Cognito access token worked the same way (200, execution succeeded). Answering again returned 410, a body that is not JSON 400, and a made-up id 400.
+- No token and a made-up token returned 401 for `POST /callbacks/...` and for `GET /requests`. After `admin-user-global-sign-out`, the previously valid token returned 401.
+
+Running it for real found two bugs in the page and endpoint, both fixed with tests:
+
+- The page matched `request_type` `"approve"`, but Tactus sends `"approval"` for `Human.approve`. Real approvals showed a raw JSON box instead of Approve and Deny.
+- The page percent-encodes the callback id, and real ids are base64 with `/`, `+` and `=`. The function URL passes `%2F` and `%3D` through unchanged, so the forwarder returned 404 for every answer sent from the page. It now decodes the path first. (`curl` with the raw id worked all along.)
 
 The real model step was verified too, with the deployed `procedure.tac` and the `gpt-6-luna` model through the key in Secrets Manager:
 

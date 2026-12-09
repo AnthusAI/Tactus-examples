@@ -20,11 +20,11 @@ def test_record_notice_writes_a_pending_item(monkeypatch):
     notice = SimpleNamespace(
         callback_id="cb-1",
         timeout_seconds=3600,
-        to_dict=lambda: {"callback_id": "cb-1", "request_type": "approve"},
+        to_dict=lambda: {"callback_id": "cb-1", "request_type": "approval"},
     )
     pending_approvals.record_notice(notice)
     item = table.put_item.call_args.kwargs["Item"]
     assert item["callback_id"] == "cb-1"
     assert item["status"] == "pending"
     assert item["expires_at_epoch"] == item["created_at"] + 3600
-    assert json.loads(item["notice_json"])["request_type"] == "approve"
+    assert json.loads(item["notice_json"])["request_type"] == "approval"
