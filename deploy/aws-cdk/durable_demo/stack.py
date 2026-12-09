@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_ecr_assets as ecr_assets
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
@@ -31,6 +32,18 @@ class DurableLongRunningStack(Stack):
                 self, "OpenAiApiKeySecret", openai_secret_id
             ).secret_value.unsafe_unwrap()
 
+        self.approval_table = dynamodb.Table(
+            self,
+            "ApprovalRequests",
+            partition_key=dynamodb.Attribute(
+                name="callback_id", type=dynamodb.AttributeType.STRING
+            ),
+            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+            time_to_live_attribute="expires_at_ttl",
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        procedure_environment["APPROVAL_TABLE_NAME"] = self.approval_table.table_name
+
         self.procedure_function = lambda_.DockerImageFunction(
             self,
             "DurableProcedureFunction",
@@ -59,6 +72,7 @@ class DurableLongRunningStack(Stack):
         self.procedure_function.role.add_managed_policy(
             iam.ManagedPolicy.from_aws_managed_policy_name(DURABLE_EXECUTION_POLICY_NAME)
         )
+        self.approval_table.grant_write_data(self.procedure_function)
         self.function_alias = lambda_.Alias(
             self,
             "DurableProcedureAlias",
@@ -86,6 +100,7 @@ class DurableLongRunningStack(Stack):
             memory_size=256,
             environment={
                 "APPROVAL_TOKEN_SECRET_ARN": self.approval_token_secret.secret_arn,
+                "APPROVAL_TABLE_NAME": self.approval_table.table_name,
             },
             log_group=logs.LogGroup(
                 self,
@@ -95,6 +110,7 @@ class DurableLongRunningStack(Stack):
             ),
         )
         self.approval_token_secret.grant_read(self.approval_forwarder_function)
+        self.approval_table.grant_read_write_data(self.approval_forwarder_function)
         self.approval_forwarder_function.add_to_role_policy(
             iam.PolicyStatement(
                 actions=["lambda:SendDurableExecutionCallbackSuccess"],

@@ -3,12 +3,16 @@ import hmac
 import json
 import os
 import re
+import time
+from pathlib import Path
 
 import boto3
 from botocore.exceptions import ClientError
 
 CALLBACK_PATH_PATTERN = re.compile(r"^/+callbacks/([A-Za-z0-9_\-=+/.]{1,2048})$")
 TOKEN_SECRET_ARN_ENVIRONMENT_VARIABLE = "APPROVAL_TOKEN_SECRET_ARN"
+TABLE_NAME_ENVIRONMENT_VARIABLE = "APPROVAL_TABLE_NAME"
+PAGE_PATH = Path(__file__).with_name("approvals.html")
 MAXIMUM_RESULT_BYTES = 256 * 1024
 
 CLIENT_ERROR_CODE_TO_STATUS = {
@@ -27,6 +31,68 @@ def create_lambda_client():
 
 def create_secrets_client():
     return boto3.client("secretsmanager")
+
+
+def load_approval_table():
+    table_name = os.environ.get(TABLE_NAME_ENVIRONMENT_VARIABLE)
+    if not table_name:
+        return None
+    return boto3.resource("dynamodb").Table(table_name)
+
+
+def build_page_response():
+    return {
+        "statusCode": 200,
+        "headers": {"content-type": "text/html; charset=utf-8", "cache-control": "no-store"},
+        "body": PAGE_PATH.read_text(encoding="utf-8"),
+    }
+
+
+def list_requests():
+    approval_table = load_approval_table()
+    if approval_table is None:
+        return []
+    scanned_items = []
+    scan_arguments = {}
+    while True:
+        scan_response = approval_table.scan(**scan_arguments)
+        scanned_items.extend(scan_response.get("Items", []))
+        if "LastEvaluatedKey" not in scan_response:
+            break
+        scan_arguments["ExclusiveStartKey"] = scan_response["LastEvaluatedKey"]
+    requests = []
+    for item in scanned_items:
+        requests.append(
+            {
+                "callback_id": item["callback_id"],
+                "status": item.get("status", "pending"),
+                "created_at": int(item.get("created_at", 0)),
+                "expires_at_epoch": int(item.get("expires_at_epoch", 0)),
+                "notice": json.loads(item.get("notice_json", "{}")),
+                "answer": json.loads(item["answer_json"]) if "answer_json" in item else None,
+            }
+        )
+    requests.sort(key=lambda request: request["created_at"], reverse=True)
+    return requests
+
+
+def mark_answered(callback_identifier, answer):
+    approval_table = load_approval_table()
+    if approval_table is None:
+        return
+    try:
+        approval_table.update_item(
+            Key={"callback_id": callback_identifier},
+            UpdateExpression="SET #status = :answered, answer_json = :answer, answered_at = :now",
+            ExpressionAttributeNames={"#status": "status"},
+            ExpressionAttributeValues={
+                ":answered": "answered",
+                ":answer": json.dumps(answer),
+                ":now": int(time.time()),
+            },
+        )
+    except Exception:  # The callback is already completed; the list is a convenience.
+        pass
 
 
 def load_approval_token():
@@ -66,6 +132,14 @@ def decode_request_body(event):
 
 def handler(event, context):
     request_http = (event.get("requestContext") or {}).get("http") or {}
+    if request_http.get("method") == "GET":
+        raw_path = event.get("rawPath", "")
+        if raw_path.strip("/") == "":
+            return build_page_response()
+        if raw_path.rstrip("/") == "/requests":
+            if not is_authorized(event.get("headers")):
+                return build_response(401, {"error": "Missing or invalid bearer token"})
+            return build_response(200, {"requests": list_requests()})
     if request_http.get("method") != "POST":
         return build_response(405, {"error": "Use POST /callbacks/<callback_id>"})
 
@@ -98,4 +172,5 @@ def handler(event, context):
             {"error": error_code or "ClientError"},
         )
 
+    mark_answered(callback_identifier, parsed_answer)
     return build_response(200, {"callback_id": callback_identifier, "status": "sent"})

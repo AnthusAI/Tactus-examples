@@ -153,3 +153,80 @@ def test_lambda_errors_map_to_http_statuses(stubbed_clients, error_code, expecte
 
     assert response["statusCode"] == expected_status
     assert json.loads(response["body"]) == {"error": error_code}
+
+
+class FakeApprovalTable:
+    def __init__(self, items=None):
+        self.items = items or []
+        self.updates = []
+
+    def scan(self, **_arguments):
+        return {"Items": self.items}
+
+    def update_item(self, **arguments):
+        self.updates.append(arguments)
+
+
+def build_get_event(raw_path, token=EXPECTED_TOKEN):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return {
+        "rawPath": raw_path,
+        "requestContext": {"http": {"method": "GET"}},
+        "headers": headers,
+    }
+
+
+def test_get_root_serves_the_approvals_page_without_a_token(stubbed_clients):
+    response = approval_forwarder.handler(build_get_event("/", token=None), None)
+    assert response["statusCode"] == 200
+    assert response["headers"]["content-type"].startswith("text/html")
+    assert "Tactus approvals" in response["body"]
+
+
+def test_get_requests_needs_the_token(stubbed_clients):
+    response = approval_forwarder.handler(build_get_event("/requests", token="wrong"), None)
+    assert response["statusCode"] == 401
+
+
+def test_get_requests_lists_newest_first(stubbed_clients, monkeypatch):
+    table = FakeApprovalTable(
+        [
+            {"callback_id": "old", "status": "pending", "created_at": 1, "notice_json": "{}"},
+            {
+                "callback_id": "new",
+                "status": "answered",
+                "created_at": 2,
+                "notice_json": '{"request_type": "approve"}',
+                "answer_json": '{"approved": true}',
+            },
+        ]
+    )
+    monkeypatch.setattr(approval_forwarder, "load_approval_table", lambda: table)
+    response = approval_forwarder.handler(build_get_event("/requests"), None)
+    body = json.loads(response["body"])
+    assert [request["callback_id"] for request in body["requests"]] == ["new", "old"]
+    assert body["requests"][0]["answer"] == {"approved": True}
+    assert body["requests"][0]["notice"]["request_type"] == "approve"
+
+
+def test_a_successful_answer_marks_the_request_answered(stubbed_clients, monkeypatch):
+    table = FakeApprovalTable()
+    monkeypatch.setattr(approval_forwarder, "load_approval_table", lambda: table)
+    response = approval_forwarder.handler(build_event(callback_identifier="abc123"), None)
+    assert response["statusCode"] == 200
+    assert table.updates[0]["Key"] == {"callback_id": "abc123"}
+    assert json.loads(table.updates[0]["ExpressionAttributeValues"][":answer"]) == {
+        "approved": True
+    }
+
+
+def test_a_rejected_callback_is_not_marked_answered(stubbed_clients, monkeypatch):
+    stubbed_lambda_client, _ = stubbed_clients
+    stubbed_lambda_client.send_durable_execution_callback_success.side_effect = ClientError(
+        {"Error": {"Code": "CallbackTimeoutException"}}, "SendDurableExecutionCallbackSuccess"
+    )
+    table = FakeApprovalTable()
+    monkeypatch.setattr(approval_forwarder, "load_approval_table", lambda: table)
+    response = approval_forwarder.handler(build_event(), None)
+    assert response["statusCode"] == 410
+    assert table.updates == []

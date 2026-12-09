@@ -117,3 +117,24 @@ def test_requirement_context_reaches_the_image_build_arguments(tmp_path):
         asset["source"].get("dockerBuildArgs") for asset in asset_manifest["dockerImages"].values()
     ]
     assert {"TACTUS_REQUIREMENT": "tactus[aws-durable]==9.9.9"} in build_arguments
+
+
+def test_pending_requests_live_in_a_pay_per_request_table_with_expiry(template):
+    template.has_resource_properties(
+        "AWS::DynamoDB::Table",
+        {
+            "BillingMode": "PAY_PER_REQUEST",
+            "KeySchema": [{"AttributeName": "callback_id", "KeyType": "HASH"}],
+            "TimeToLiveSpecification": {"AttributeName": "expires_at_ttl", "Enabled": True},
+        },
+    )
+
+
+def test_both_functions_know_the_approval_table(template):
+    functions = template.find_resources("AWS::Lambda::Function")
+    with_table = [
+        resource
+        for resource in functions.values()
+        if "APPROVAL_TABLE_NAME" in resource["Properties"].get("Environment", {}).get("Variables", {})
+    ]
+    assert len(with_table) == 2

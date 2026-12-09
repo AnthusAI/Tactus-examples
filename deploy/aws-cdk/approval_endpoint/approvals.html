@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tactus approvals</title>
+<style>
+:root{--bg:#f4f6f8;--panel:#fff;--fg:#17202a;--mut:#5b6773;--line:#d9e0e6;--accent:#0b7a75;--accent-fg:#fff;--warn:#a65f00;--warnbg:#fff3dc;--ok:#1b7a43;--okbg:#e2f5e9;--bad:#b3261e;--badbg:#fde8e6;--sel:#e6f2f1;
+--sans:system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1519;--panel:#171f25;--fg:#e6ecf0;--mut:#93a1ad;--line:#2a353e;--accent:#3cc4bb;--accent-fg:#06201e;--warn:#f0b255;--warnbg:#33260f;--ok:#62d58d;--okbg:#10301e;--bad:#ff8a80;--badbg:#3a1613;--sel:#18302f;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 var(--sans);padding:20px 16px}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 16px;align-items:baseline}
+h1{font-size:20px;margin:0;font-weight:600}
+.note{color:var(--mut);font-size:13px;margin:0}
+.grid{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.list{list-style:none;margin:0;padding:0}
+.list button{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:3px;width:100%;padding:11px 14px;cursor:pointer;border-bottom:1px solid var(--line)}
+.list li:last-child button{border-bottom:0}
+.list button:hover{background:var(--sel)}
+.list button[aria-current="true"]{background:var(--sel);box-shadow:inset 3px 0 0 var(--accent)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.t{font-weight:500;overflow-wrap:anywhere}
+.meta{font:12px var(--mono);color:var(--mut);overflow-wrap:anywhere}
+.pill{font:500 11px var(--mono);border-radius:999px;padding:1px 8px;white-space:nowrap}
+.p-pending{background:var(--warnbg);color:var(--warn)}.p-done{background:var(--okbg);color:var(--ok)}.p-bad{background:var(--badbg);color:var(--bad)}
+.detail{padding:18px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.detail h2{margin:0;font-size:17px;font-weight:600}
+.msg{margin:0;padding:12px 14px;background:var(--bg);border:1px solid var(--line);border-radius:4px;white-space:pre-wrap}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0;font-size:13px}
+dt{color:var(--mut)}dd{margin:0;font-family:var(--mono);overflow-wrap:anywhere}
+label{font-weight:500;font-size:13px}
+textarea,input[type=text],input[type=password]{width:100%;font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
+.opts{display:flex;flex-direction:column;gap:6px}
+.opts label{font-weight:400;display:flex;gap:8px;align-items:center;font-size:15px}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+.btn{font:500 14px var(--sans);border-radius:4px;border:1px solid var(--line);background:var(--panel);color:var(--fg);padding:8px 16px;cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.btn.deny{color:var(--bad);border-color:var(--bad)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+pre{margin:0;font:12px/1.5 var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:10px 12px;overflow-x:auto}
+.timeout{font-size:13px;color:var(--warn);margin:0}
+.result{padding:10px 12px;border-radius:4px;background:var(--okbg);color:var(--ok);font-size:14px}
+.result.bad{background:var(--badbg);color:var(--bad)}
+.err{color:var(--bad);font-size:13px;min-height:1em;margin:0}
+.empty{padding:18px 14px;color:var(--mut);font-size:14px}
+summary{cursor:pointer;color:var(--mut);font-size:13px}
+.gate{max-width:420px;margin:60px auto;padding:20px;display:flex;flex-direction:column;gap:12px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script>
+(function () {
+  var app = document.getElementById("app");
+  var token = null, requests = [], selected = null, notice = "";
+  try { token = sessionStorage.getItem("approvalToken"); } catch (e) {}
+
+  function esc(s) { var d = document.createElement("div"); d.textContent = String(s); return d.innerHTML; }
+  function fmt(seconds) {
+    if (seconds <= 0) return "expired";
+    var h = Math.floor(seconds / 3600), m = Math.floor(seconds % 3600 / 60);
+    return h ? h + "h " + m + "m" : Math.max(m, 1) + "m";
+  }
+  function remaining(r) { return r.expires_at_epoch ? r.expires_at_epoch - Math.floor(Date.now() / 1000) : null; }
+  function stateOf(r) {
+    if (r.status === "answered") return "answered";
+    var left = remaining(r);
+    return left !== null && left <= 0 ? "expired" : "pending";
+  }
+  function optionLabel(o) { return typeof o === "object" && o ? (o.label || o.name || o.value || JSON.stringify(o)) : String(o); }
+  function optionValue(o) { return typeof o === "object" && o ? (o.value !== undefined ? o.value : (o.label || o.name)) : o; }
+
+  function api(path, init) {
+    init = init || {};
+    init.headers = Object.assign({ authorization: "Bearer " + token }, init.headers || {});
+    return fetch(path, init);
+  }
+
+  function showGate(message) {
+    app.innerHTML = '<div class="panel gate"><h1>Tactus approvals</h1><p class="note">Enter the approval token for this stack. It stays in this tab only.</p>' +
+      '<label for="tok">Token</label><input id="tok" type="password" autocomplete="off">' +
+      '<p class="err" role="alert">' + esc(message || "") + '</p><div class="actions"><button class="btn primary" id="go">Open</button></div></div>';
+    var go = function () {
+      token = document.getElementById("tok").value.trim();
+      if (!token) return;
+      load(true);
+    };
+    document.getElementById("go").onclick = go;
+    document.getElementById("tok").onkeydown = function (e) { if (e.key === "Enter") go(); };
+  }
+
+  function load(fromGate) {
+    api("requests").then(function (response) {
+      if (response.status === 401) {
+        try { sessionStorage.removeItem("approvalToken"); } catch (e) {}
+        token = null;
+        showGate(fromGate ? "That token was not accepted." : "");
+        return null;
+      }
+      if (!response.ok) throw new Error("The list failed with status " + response.status);
+      return response.json();
+    }).then(function (body) {
+      if (!body) return;
+      try { sessionStorage.setItem("approvalToken", token); } catch (e) {}
+      requests = body.requests;
+      if (!requests.some(function (r) { return r.callback_id === selected; })) {
+        var first = requests.filter(function (r) { return stateOf(r) === "pending"; })[0] || requests[0];
+        selected = first ? first.callback_id : null;
+      }
+      render();
+    }).catch(function (error) {
+      notice = error.message;
+      render();
+    });
+  }
+
+  function render() {
+    var pending = requests.filter(function (r) { return stateOf(r) === "pending"; }).length;
+    var html = '<header><div><h1>Approvals</h1><p class="note">Requests from running procedures that are waiting for a person.</p></div>' +
+      '<p class="note">' + pending + ' waiting · <button class="btn" id="refresh">Refresh</button></p></header>';
+    if (notice) html += '<p class="err" role="alert">' + esc(notice) + "</p>";
+    html += '<div class="grid"><div class="panel"><ul class="list" id="list" aria-label="Requests"></ul></div><div class="panel detail" id="detail" aria-live="polite"></div></div>';
+    app.innerHTML = html;
+    document.getElementById("refresh").onclick = function () { notice = ""; load(false); };
+    var list = document.getElementById("list");
+    if (!requests.length) list.innerHTML = '<li class="empty">Nothing yet. A request appears here when a procedure reaches Human.approve, input, review or select.</li>';
+    requests.forEach(function (r) {
+      var n = r.notice, st = stateOf(r), li = document.createElement("li"), b = document.createElement("button");
+      var cls = st === "pending" ? "p-pending" : st === "answered" ? "p-done" : "p-bad";
+      var left = remaining(r);
+      var label = st === "pending" ? (left === null ? "waiting" : "in " + fmt(left)) : st;
+      b.setAttribute("aria-current", r.callback_id === selected);
+      b.innerHTML = '<span class="row"><span class="t"></span><span class="pill ' + cls + '">' + esc(label) + '</span></span><span class="meta"></span>';
+      b.querySelector(".t").textContent = n.message ? n.message.split("\n")[0] : r.callback_id;
+      b.querySelector(".meta").textContent = "Human." + n.request_type + " · " + (n.procedure_id || "");
+      b.onclick = function () { selected = r.callback_id; notice = ""; render(); };
+      li.appendChild(b); list.appendChild(li);
+    });
+    renderDetail();
+  }
+
+  function renderDetail() {
+    var det = document.getElementById("detail");
+    var r = requests.filter(function (x) { return x.callback_id === selected; })[0];
+    if (!r) { det.innerHTML = '<p class="note">Select a request.</p>'; return; }
+    var n = r.notice, st = stateOf(r), type = n.request_type, h = "";
+    h += "<div><h2>" + esc((n.message || "").split("\n")[0] || "Request") + '</h2><p class="meta">Human.' + esc(type) + (n.action_key ? " · action_key " + esc(n.action_key) : "") + "</p></div>";
+    h += '<p class="msg">' + esc(n.message || "") + "</p>";
+    h += "<dl><dt>Procedure</dt><dd>" + esc(n.procedure_id || "") + "</dd><dt>Step</dt><dd>" + esc(n.step_name || "") + "</dd><dt>callback_id</dt><dd>" + esc(r.callback_id) + "</dd>";
+    if (n.default_value !== null && n.default_value !== undefined) h += "<dt>On timeout</dt><dd>" + esc(JSON.stringify(n.default_value)) + "</dd>";
+    h += "</dl>";
+    if (st === "answered") {
+      h += '<div class="result">Answered. The execution resumed.</div><pre>' + esc(JSON.stringify(r.answer)) + "</pre>";
+      det.innerHTML = h; return;
+    }
+    if (st === "expired") {
+      h += '<div class="result bad">This request timed out. The procedure resumed with its default.</div>';
+      det.innerHTML = h; return;
+    }
+    var left = remaining(r);
+    if (left !== null) h += '<p class="timeout">Answer within ' + esc(fmt(left)) + ", or the procedure resumes with its default.</p>";
+    var opts = n.options || [];
+    if (type === "approve") {
+      h += '<div><label for="note">Note (optional)</label><textarea id="note" rows="2"></textarea></div>';
+    } else if (type === "select" && opts.length) {
+      h += '<div class="opts" role="radiogroup" aria-label="Options">' + opts.map(function (o, i) {
+        return '<label><input type="radio" name="opt" value="' + i + '"' + (i === 0 ? " checked" : "") + "> " + esc(optionLabel(o)) + "</label>";
+      }).join("") + "</div>";
+    } else if (type === "input" || type === "review") {
+      h += '<div><label for="ans">Your answer</label><input id="ans" type="text"></div>';
+    } else {
+      h += '<div><label for="json">Answer as JSON</label><textarea id="json" rows="4" placeholder="{&quot;value&quot;: ...}"></textarea></div>';
+    }
+    h += '<p class="err" id="err" role="alert"></p><div class="actions">';
+    h += type === "approve" ? '<button class="btn primary" id="yes">Approve</button><button class="btn deny" id="no">Deny</button>' : '<button class="btn primary" id="send">Send answer</button>';
+    h += "</div>";
+    if (n.response_schema) h += "<details><summary>Response schema</summary><pre>" + esc(JSON.stringify(n.response_schema, null, 2)) + "</pre></details>";
+    det.innerHTML = h;
+
+    function submit(body) {
+      var err = document.getElementById("err");
+      err.textContent = "";
+      Array.prototype.forEach.call(det.querySelectorAll(".btn"), function (b) { b.disabled = true; });
+      api("callbacks/" + encodeURIComponent(r.callback_id), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+        .then(function (response) {
+          if (response.ok) { notice = ""; load(false); return; }
+          return response.json().then(function (e) { return e; }, function () { return {}; }).then(function (e) {
+            var why = e.error === "CallbackTimeoutException" ? "This request already timed out or was answered." : (e.error || "status " + response.status);
+            err.textContent = "Not sent: " + why;
+            Array.prototype.forEach.call(det.querySelectorAll(".btn"), function (b) { b.disabled = false; });
+          });
+        }).catch(function () { err.textContent = "Not sent: the request failed."; Array.prototype.forEach.call(det.querySelectorAll(".btn"), function (b) { b.disabled = false; }); });
+    }
+    var yes = document.getElementById("yes"), no = document.getElementById("no"), send = document.getElementById("send");
+    if (yes) { yes.onclick = function () { submit({ approved: true }); }; no.onclick = function () { submit({ approved: false }); }; }
+    if (send) send.onclick = function () {
+      var err = document.getElementById("err");
+      if (type === "select" && opts.length) { submit({ value: optionValue(opts[Number(det.querySelector("input[name=opt]:checked").value)]) }); return; }
+      if (type === "input" || type === "review") {
+        var text = document.getElementById("ans").value.trim();
+        if (!text) { err.textContent = "Enter an answer."; return; }
+        var schemaType = n.response_schema && (n.response_schema.type || (n.response_schema.properties && n.response_schema.properties.value && n.response_schema.properties.value.type));
+        if (schemaType === "number" || schemaType === "integer") {
+          if (isNaN(Number(text))) { err.textContent = "The response schema needs a number."; return; }
+          submit({ value: Number(text) }); return;
+        }
+        submit({ value: text }); return;
+      }
+      try { submit(JSON.parse(document.getElementById("json").value)); } catch (e) { err.textContent = "That is not valid JSON."; }
+    };
+  }
+
+  if (token) load(false); else showGate("");
+})();
+</script>
+</body>
+</html>
