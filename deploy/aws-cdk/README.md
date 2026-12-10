@@ -307,6 +307,14 @@ Verified on real AWS (`cdk deploy TactusEventDrivenDesk`, us-east-2, 9 December 
 - Both events produced a policy-approved reply on the outbound queue, and the sender logged `Outbound message channel=email id=refund-reply-m-1041 ...` and, a minute later (the email channel is paced at one message per minute), `refund-reply-m-1042`.
 - Between events the execution registers a wake callback and stops. Its 60 second idle timeout fired as `CallbackTimedOut`, the execution ran one short invocation, and registered the next wake.
 
+An independent acceptance run (us-east-1, 10 December 2026, stack deployed under another name) also verified:
+
+- A repeated SQS message with the same `id` produced one reply, an urgent email was escalated and did not also get the refund reply, and an email no rule matched was archived. The three replies left one minute apart.
+- A fourth reply in the same day was refused at dispatch by the `three_outbound_messages_per_day` policy rule, and the function logged the denial.
+- `request_stop()` ended the execution as `SUCCEEDED` with its summary (`handled_event_count`, `unmatched_event_count`, `"stopped": true`) after the next wake.
+- A message whose body is not JSON, or whose `source` the procedure does not declare, fails in the forwarder on every delivery. The run saw it fail and go back on the queue. Under the queue's redrive policy it moves to the dead-letter queue after five receives. That last step was not watched.
+- On a cold start the container's initialization took longer than Lambda's 10 second init limit (`platform.initReport` with `status: timeout`). Lambda retried the initialization inside the invocation and the invocation succeeded, so the first event after an idle period takes about 10 more seconds.
+
 Not verified against real AWS:
 
 - The heartbeat and the 15 minute `mail_feed_went_quiet` silence rule, the FIFO queue options, and the dead-letter queues.
