@@ -42,7 +42,7 @@ Context options (`-c name=value`):
 | Option | Meaning |
 | --- | --- |
 | `openai_secret_id` | Name of the Secrets Manager secret holding the OpenAI key. It is resolved by CloudFormation at deploy time and stored in the function's environment, so treat the function's configuration as sensitive. |
-| `tactus_requirement` | The pip requirement installed into the image. Default `tactus[aws-durable]`. Until a Tactus release includes the durable adapter, point it at the source branch, for example `"tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@feature/durable-lambda-track-a"`. |
+| `tactus_requirement` | The pip requirement installed into the image. Default `tactus[aws-durable]`. Until a Tactus release includes the durable adapter, point it at the source branch, for example `"tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@develop"`. |
 
 ## Invoke
 
