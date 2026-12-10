@@ -7,7 +7,7 @@ import re
 import boto3
 from botocore.exceptions import ClientError
 
-CALLBACK_PATH_PATTERN = re.compile(r"^/callbacks/([A-Za-z0-9_\-=+/.]{1,2048})$")
+CALLBACK_PATH_PATTERN = re.compile(r"^/+callbacks/([A-Za-z0-9_\-=+/.]{1,2048})$")
 TOKEN_SECRET_ARN_ENVIRONMENT_VARIABLE = "APPROVAL_TOKEN_SECRET_ARN"
 MAXIMUM_RESULT_BYTES = 256 * 1024
 

@@ -107,6 +107,18 @@ def test_wrong_method_and_wrong_path_are_rejected(stubbed_clients):
     )
 
 
+def test_a_doubled_slash_from_a_trailing_slash_in_the_endpoint_url_is_accepted(stubbed_clients):
+    stubbed_lambda_client, _ = stubbed_clients
+
+    response = approval_forwarder.handler(build_event(raw_path="//callbacks/abc123"), None)
+
+    assert response["statusCode"] == 200
+    assert (
+        stubbed_lambda_client.send_durable_execution_callback_success.call_args.kwargs["CallbackId"]
+        == "abc123"
+    )
+
+
 def test_non_json_body_is_rejected(stubbed_clients):
     stubbed_lambda_client, _ = stubbed_clients
 
