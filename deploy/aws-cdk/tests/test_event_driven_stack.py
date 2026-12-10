@@ -300,8 +300,10 @@ def test_image_build_context_contains_only_the_procedure_and_forwarder_sources(t
     )
     assert staged_files == [
         ".dockerignore",
-        "08-event-driven/01-reactive-refund-desk.tac",
+        "08-reactive-agents/01-short-run-support-agent.tac",
+        "09-reactive-procedures/01-reactive-refund-desk.tac",
         "deploy/aws-cdk/event_driven_function/Dockerfile",
         "deploy/aws-cdk/event_forwarder/event_forwarder.py",
         "deploy/aws-cdk/event_forwarder/event_mapping.py",
+        "deploy/aws-cdk/short_run_function/Dockerfile",
     ]

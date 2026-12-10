@@ -1,4 +1,6 @@
-# Event-Driven Procedures
+# Reactive Procedures
+
+> Most reactive agents are better built from short runs, one run per event, with no process that stays up. That is the previous chapter, [Reactive Agents](../08-reactive-agents/README.md). This chapter shows the always-on option: one procedure that stays running and declares the rules it waits on, which you choose when you run and watch the process yourself or want rules you can inspect and dry-run.
 
 Imagine the support inbox of a small shop. Most days nobody notices it. Refund requests need a polite reply, a message with the word "lawyer" in it needs a person's attention within the hour, and every Monday morning the support lead wants a count of everything nobody answered. And if the mail feed itself goes quiet, someone should find out before the customers do. Nobody wants a program polling an inbox all day, and nobody wants to pay for a server that mostly waits.
 
@@ -23,9 +25,9 @@ The example runs its specifications with `--mock`, so it needs no API key and no
 A support desk. Refund requests get a reply through the outbox, a short list of urgent senders is escalated to the duty manager, and every event no rule matches is archived. A timer sends a digest of the archived events each morning, and a silence rule raises the alarm if the heartbeat stops for fifteen minutes. The policy allows at most three outbound messages a day and holds all outbound traffic for five minutes after an event from an untrusted source.
 
 ```bash
-tactus run 08-event-driven/01-reactive-refund-desk.tac --reactive --name support-desk --no-sandbox
+tactus run 09-reactive-procedures/01-reactive-refund-desk.tac --reactive --name support-desk --no-sandbox
 tactus send support-desk '{"source": "email", "id": "m-1041", "subject": "Refund please", "from": "ada@example.org"}'
-tactus test 08-event-driven/01-reactive-refund-desk.tac --mock
+tactus test 09-reactive-procedures/01-reactive-refund-desk.tac --mock
 ```
 
 This file is a byte-for-byte copy of [`examples/86-reactive-refund-desk.tac`](https://github.com/AnthusAI/Tactus/blob/develop/examples/86-reactive-refund-desk.tac) in the Tactus repository. A test in `deploy/aws-cdk/tests` checks that the copy has not drifted.

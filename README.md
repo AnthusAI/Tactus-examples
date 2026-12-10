@@ -105,8 +105,11 @@ Advanced capabilities: tools, MCP integration, sub-procedures, and custom models
 ### [07-policy](07-policy/)
 Policy: rules that decide which tool calls, model calls, approvals and file writes a procedure may make, written by the procedure's author in a `Policy` block and tightened by an operator's policy file. Includes limits that remember what already happened, approvals, and history that survives a pause.
 
-### [08-event-driven](08-event-driven/)
-Reactive procedures: a procedure that declares the events, timers and silences it waits for, answers through a paced, policy-checked outbox, and can run unchanged as a long-lived AWS Lambda durable function.
+### [08-reactive-agents](08-reactive-agents/)
+Reactive agents built from short runs: each event starts one ordinary run, and runs that share a session share the agent's state, conversation and policy history. No process stays up between events, and the same file runs locally, on plain Lambda and on AgentCore.
+
+### [09-reactive-procedures](09-reactive-procedures/)
+Reactive procedures: the always-on option, a procedure that declares the events, timers and silences it waits for, answers through a paced, policy-checked outbox, and can run unchanged as a long-lived AWS Lambda durable function.
 
 ## For Tactus-web Integration
 
@@ -137,4 +140,4 @@ When adding examples:
 
 ## Deployment demos
 
-The numbered chapters hold the examples that the website ingests. Deployment demos live under `deploy/` and are not ingested. [`deploy/aws-cdk/`](deploy/aws-cdk/README.md) deploys a long-running procedure with a human approval step as an AWS Lambda durable function. A second stack in the same directory runs the reactive refund desk from `08-event-driven/` fed by SQS and EventBridge.
+The numbered chapters hold the examples that the website ingests. Deployment demos live under `deploy/` and are not ingested. [`deploy/aws-cdk/`](deploy/aws-cdk/README.md) deploys a long-running procedure with a human approval step as an AWS Lambda durable function. A second stack runs the support agent from `08-reactive-agents/` as short runs on plain Lambda, fed by an SQS FIFO queue and a schedule. A third stack runs the reactive refund desk from `09-reactive-procedures/` as a long-lived durable function.

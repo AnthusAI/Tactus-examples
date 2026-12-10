@@ -1,6 +1,6 @@
 # Deploy a long-running Tactus procedure as an AWS Lambda durable function
 
-This directory holds two CDK stacks in one app. `TactusDurableLongRunning` (this page, up to [Run the tests](#run-the-tests)) runs a procedure that waits for one person's approval. `TactusEventDrivenDesk` runs a reactive procedure that waits for a stream of events: jump to [Event-driven mode](#event-driven-mode-the-reactive-refund-desk). Name the stack you want, for example `cdk deploy TactusEventDrivenDesk`, because the app contains both.
+This directory holds three CDK stacks in one app. `TactusShortRunDesk` runs a reactive agent built from short runs on plain Lambda: jump to [Short-run mode](#short-run-mode-the-support-agent-on-plain-lambda), which is the recommended design for a reactive agent. `TactusDurableLongRunning` (this page, up to [Run the tests](#run-the-tests)) runs a procedure that waits for one person's approval. `TactusEventDrivenDesk` runs a reactive procedure that waits for a stream of events: jump to [Event-driven mode](#event-driven-mode-the-reactive-refund-desk). Name the stack you want, for example `cdk deploy TactusEventDrivenDesk`, because the app contains both.
 
 Imagine an agent that drafts a release announcement. A person has to approve it, and the person might answer in ten minutes or in two days. Then the announcement has to sit through a cooling-off period before it goes out. You do not want a server running, or a Lambda bill ticking, while everyone waits.
 
@@ -145,7 +145,7 @@ The default `tactus[aws-durable]` requirement only works once a Tactus release c
 
 ## Event-driven mode: the reactive refund desk
 
-Imagine the support inbox of a small shop that must answer refund requests, escalate urgent messages, send a digest each morning, and raise an alarm if the mail feed goes quiet. You do not want a server polling all day. `TactusEventDrivenDesk` runs [`08-event-driven/01-reactive-refund-desk.tac`](../../08-event-driven/README.md), unchanged, as one long-lived Lambda durable function that costs nothing while it waits. The `.tac` file has no AWS in it. The design is explained in the Tactus guide, [Reactive procedures on Lambda](https://github.com/AnthusAI/Tactus/blob/develop/docs/DURABLE_LAMBDA.md#reactive-procedures-on-lambda).
+Imagine the support inbox of a small shop that must answer refund requests, escalate urgent messages, send a digest each morning, and raise an alarm if the mail feed goes quiet. You do not want a server polling all day. `TactusEventDrivenDesk` runs [`09-reactive-procedures/01-reactive-refund-desk.tac`](../../09-reactive-procedures/README.md), unchanged, as one long-lived Lambda durable function that costs nothing while it waits. The `.tac` file has no AWS in it. The design is explained in the Tactus guide, [Reactive procedures on Lambda](https://github.com/AnthusAI/Tactus/blob/develop/docs/DURABLE_LAMBDA.md#reactive-procedures-on-lambda).
 
 ```
 SQS inbound queue --+
@@ -307,3 +307,69 @@ Not verified against real AWS:
 
 - The heartbeat and the 15 minute `mail_feed_went_quiet` silence rule, the FIFO queue options, and the dead-letter queues.
 - A durable execution reaching AWS's time or operation ceilings, and costs over days.
+
+## Short-run mode: the support agent on plain Lambda
+
+`TactusShortRunDesk` runs [`08-reactive-agents/01-short-run-support-agent.tac`](../../08-reactive-agents/README.md), unchanged, as a reactive agent made of short runs. There is no function that stays alive. Each email, and each one-minute clock tick, starts one ordinary Lambda invocation that loads the session from DynamoDB, handles the event, saves the session and exits. The concepts are explained in the Tactus guide, [Reactive agents from short runs](https://github.com/AnthusAI/Tactus/blob/develop/docs/REACTIVE_AGENTS.md#plain-lambda). It is not a durable function, so it needs no durable-function region.
+
+### What gets deployed
+
+| Resource | Purpose |
+| --- | --- |
+| Lambda function (container image) | Runs one short run per message with `tactus.session.lambda_handler.handler`. Batch size 1, timeout 5 minutes. |
+| SQS FIFO queue and dead-letter queue | Events for one session are grouped by `MessageGroupId`, so the session handles one event at a time. A message that fails three times moves to the dead-letter queue. |
+| DynamoDB table | The session: `State`, the agent's saved conversation, and the policy history. |
+| EventBridge Scheduler schedule | Puts `{"session_id": "support-desk", "input": {"kind": "tick"}}` on the queue every minute. |
+
+Stack outputs: `FunctionName`, `SessionTableName`, `SessionIdentifier` (`support-desk`), `EventQueueUrl`, `DeadLetterQueueUrl`, `FunctionLogGroupName`.
+
+### Deploy
+
+The agent uses OpenAI, so store the key in Secrets Manager once, as for the other stack (`aws secretsmanager create-secret --name tactus/openai-api-key --secret-string "sk-..."`), then:
+
+```bash
+cd deploy/aws-cdk
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cdk deploy TactusShortRunDesk -c openai_secret_id=tactus/openai-api-key
+```
+
+Context values: `openai_secret_id` as above, `tactus_requirement` (a pip requirement for Tactus, default `tactus[aws]`; use `git+https://...` to test an unreleased branch), and `ticks_enabled` (`false` to stop the schedule).
+
+### Send events
+
+```bash
+QUEUE_URL=$(aws cloudformation describe-stacks --stack-name TactusShortRunDesk \
+  --query "Stacks[0].Outputs[?OutputKey=='EventQueueUrl'].OutputValue" --output text)
+
+aws sqs send-message --queue-url "$QUEUE_URL" \
+  --message-group-id support-desk --message-deduplication-id m-1 \
+  --message-body '{"session_id": "support-desk", "input": {"kind": "email", "id": "m-1", "from": "ada@example.org", "subject": "Refund please", "body": "Order A100 arrived broken."}}'
+
+aws sqs send-message --queue-url "$QUEUE_URL" \
+  --message-group-id support-desk --message-deduplication-id m-2 \
+  --message-body '{"session_id": "support-desk", "input": {"kind": "email", "id": "m-2", "from": "ada@example.org", "subject": "Any news?", "body": "Did you refund my order?"}}'
+```
+
+The handler adds `now_epoch` from the Lambda's clock. Always send `--message-group-id` equal to the session id, and use the event's own id as the deduplication id.
+
+### Watch it work
+
+```bash
+aws logs tail "$(aws cloudformation describe-stacks --stack-name TactusShortRunDesk \
+  --query "Stacks[0].Outputs[?OutputKey=='FunctionLogGroupName'].OutputValue" --output text)" --follow
+```
+
+Each run logs `session support-desk outcome: {...}` with the agent's reply. The second reply refers to the first email, because the session kept the conversation. Stop sending email, and after fifteen minutes the next tick logs an `alarm` outcome, once. The saved session is two items in the table, `session#support-desk` / `metadata` and `session#support-desk` / `policy`.
+
+### Tear down
+
+```bash
+cdk destroy TactusShortRunDesk
+```
+
+### Limits and assumptions
+
+- One DynamoDB item holds the whole session and is limited to 400 KB. The default of 100 saved messages per agent fits chat-sized messages.
+- Delivery is at least once. The procedure ignores an email id it has already handled.
+- The reply is logged, not delivered. A real host sends it from the outcome, for example by putting it on an outbound queue.
