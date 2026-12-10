@@ -158,12 +158,14 @@ class EventDrivenDeskStack(Stack):
                 "TACTUS_FORWARDER_ACCEPTED_SOURCES": PROCEDURE_ACCEPTED_SOURCES,
                 "TACTUS_FORWARDER_DEDUPE_BY": PROCEDURE_DEDUPE_FIELD_NAME,
                 "TACTUS_FORWARDER_HEARTBEAT_SOURCE": HEARTBEAT_SOURCE_NAME,
+                "TACTUS_FORWARDER_DEAD_LETTER_QUEUE_URL": self.inbound_dead_letter_queue.queue_url,
             },
             logging_format=lambda_.LoggingFormat.JSON,
             application_log_level_v2=lambda_.ApplicationLogLevel.INFO,
             log_group=self.build_log_group("EventForwarderLogGroup"),
         )
         self.forwarder_function.add_to_role_policy(self.inbox_table_policy_statement())
+        self.inbound_dead_letter_queue.grant_send_messages(self.forwarder_function)
         self.forwarder_function.add_to_role_policy(
             iam.PolicyStatement(
                 actions=["lambda:SendDurableExecutionCallbackSuccess"],

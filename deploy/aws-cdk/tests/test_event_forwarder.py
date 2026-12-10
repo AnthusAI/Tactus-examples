@@ -273,3 +273,106 @@ def test_with_the_real_adapter_an_undeclared_source_is_rejected_not_stored(
 
     assert response == {"batchItemFailures": [{"itemIdentifier": "m-1"}]}
     assert store.pending_event_count() == 0
+
+
+class FakeSqsClient:
+    def __init__(self, failing=False):
+        self.sent_messages = []
+        self.failing = failing
+
+    def send_message(self, **message_arguments):
+        if self.failing:
+            raise ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, "SendMessage")
+        self.sent_messages.append(message_arguments)
+        return {"MessageId": "dead-letter-1"}
+
+
+def use_dead_letter_queue(monkeypatch, queue_url, failing=False):
+    fake_sqs_client = FakeSqsClient(failing=failing)
+    monkeypatch.setenv("TACTUS_FORWARDER_DEAD_LETTER_QUEUE_URL", queue_url)
+    monkeypatch.setattr(event_forwarder, "get_sqs_client", lambda: fake_sqs_client)
+    return fake_sqs_client
+
+
+def test_a_malformed_message_goes_straight_to_the_dead_letter_queue(
+    monkeypatch, fake_inbox_forwarder
+):
+    fake_sqs_client = use_dead_letter_queue(monkeypatch, "https://sqs/1/inbound-dlq")
+    batch = {
+        "Records": [
+            sqs_record("m-1", "not json"),
+            sqs_record("m-2", '{"source": "email"}'),
+        ]
+    }
+
+    response = event_forwarder.handler(batch, None)
+
+    assert response == {"batchItemFailures": []}
+    assert [event["id"] for event in fake_inbox_forwarder.forwarded_events] == ["m-2"]
+    [dead_lettered] = fake_sqs_client.sent_messages
+    assert dead_lettered["QueueUrl"] == "https://sqs/1/inbound-dlq"
+    assert dead_lettered["MessageBody"] == "not json"
+    assert "not JSON" in (
+        dead_lettered["MessageAttributes"]["tactus_rejection_reason"]["StringValue"]
+    )
+    assert dead_lettered["MessageAttributes"]["tactus_original_message_id"]["StringValue"] == "m-1"
+    assert "MessageGroupId" not in dead_lettered
+
+
+def test_an_undeclared_source_goes_straight_to_the_dead_letter_queue(
+    monkeypatch, adapter_forwarder_parts
+):
+    reactive_store, forwarder_module = adapter_forwarder_parts
+    store = reactive_store.InMemoryReactiveStore()
+    monkeypatch.setenv("TACTUS_FORWARDER_DEDUPE_BY", "id")
+    monkeypatch.setattr(
+        event_forwarder,
+        "get_inbox_forwarder",
+        lambda: build_adapter_forwarder(forwarder_module, store, FakeLambdaClient()),
+    )
+    fake_sqs_client = use_dead_letter_queue(monkeypatch, "https://sqs/1/inbound-dlq")
+
+    response = event_forwarder.handler(
+        {"Records": [sqs_record("m-1", '{"source": "webhook"}')]}, None
+    )
+
+    assert response == {"batchItemFailures": []}
+    assert store.pending_event_count() == 0
+    assert len(fake_sqs_client.sent_messages) == 1
+
+
+def test_a_transient_failure_is_still_retried_and_not_dead_lettered(monkeypatch):
+    monkeypatch.setenv("TACTUS_FORWARDER_DEDUPE_BY", "id")
+    forwarder = FakeInboxForwarder(failing_sources={"email"})
+    monkeypatch.setattr(event_forwarder, "get_inbox_forwarder", lambda: forwarder)
+    fake_sqs_client = use_dead_letter_queue(monkeypatch, "https://sqs/1/inbound-dlq")
+
+    response = event_forwarder.handler(
+        {"Records": [sqs_record("m-1", '{"source": "email"}')]}, None
+    )
+
+    assert response == {"batchItemFailures": [{"itemIdentifier": "m-1"}]}
+    assert fake_sqs_client.sent_messages == []
+
+
+def test_a_rejected_message_is_retried_when_the_dead_letter_send_fails(
+    monkeypatch, fake_inbox_forwarder
+):
+    use_dead_letter_queue(monkeypatch, "https://sqs/1/inbound-dlq", failing=True)
+
+    response = event_forwarder.handler({"Records": [sqs_record("m-1", "not json")]}, None)
+
+    assert response == {"batchItemFailures": [{"itemIdentifier": "m-1"}]}
+
+
+def test_a_fifo_dead_letter_queue_keeps_the_message_group(monkeypatch, fake_inbox_forwarder):
+    fake_sqs_client = use_dead_letter_queue(monkeypatch, "https://sqs/1/inbound-dlq.fifo")
+    fifo_record = sqs_record("m-1", "not json", "arn:aws:sqs:us-east-1:1:inbound.fifo")
+    fifo_record["attributes"] = {"MessageGroupId": "support-desk"}
+
+    response = event_forwarder.handler({"Records": [fifo_record]}, None)
+
+    assert response == {"batchItemFailures": []}
+    [dead_lettered] = fake_sqs_client.sent_messages
+    assert dead_lettered["MessageGroupId"] == "support-desk"
+    assert dead_lettered["MessageDeduplicationId"] == "m-1"

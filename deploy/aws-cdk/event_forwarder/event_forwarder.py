@@ -15,7 +15,11 @@ logger.setLevel(logging.INFO)
 
 DEFAULT_HEARTBEAT_SOURCE_NAME = "heartbeat"
 
+DEAD_LETTER_QUEUE_URL_ENVIRONMENT_VARIABLE = "TACTUS_FORWARDER_DEAD_LETTER_QUEUE_URL"
+PERMANENTLY_REJECTED_EVENT_ERRORS = (UnmappableEventError, ValueError, TypeError)
+
 cached_inbox_forwarder = None
+cached_sqs_client = None
 
 
 def read_comma_separated_environment_value(variable_name):
@@ -50,6 +54,52 @@ def get_inbox_forwarder():
     return cached_inbox_forwarder
 
 
+def get_sqs_client():
+    global cached_sqs_client
+    if cached_sqs_client is None:
+        import boto3
+
+        cached_sqs_client = boto3.client("sqs")
+    return cached_sqs_client
+
+
+def move_rejected_record_to_dead_letter_queue(sqs_record, rejection_reason):
+    dead_letter_queue_url = os.environ.get(DEAD_LETTER_QUEUE_URL_ENVIRONMENT_VARIABLE)
+    if not dead_letter_queue_url:
+        return False
+    message_arguments = {
+        "QueueUrl": dead_letter_queue_url,
+        "MessageBody": sqs_record.get("body") or "",
+        "MessageAttributes": {
+            "tactus_rejection_reason": {
+                "DataType": "String",
+                "StringValue": str(rejection_reason)[:1000] or "rejected",
+            },
+            "tactus_original_message_id": {
+                "DataType": "String",
+                "StringValue": sqs_record["messageId"],
+            },
+        },
+    }
+    if dead_letter_queue_url.endswith(".fifo"):
+        message_group_identifier = (sqs_record.get("attributes") or {}).get("MessageGroupId")
+        message_arguments["MessageGroupId"] = message_group_identifier or "rejected"
+        message_arguments["MessageDeduplicationId"] = sqs_record["messageId"]
+    try:
+        get_sqs_client().send_message(**message_arguments)
+    except Exception:
+        logger.exception(
+            "Could not move rejected message %s to the dead-letter queue", sqs_record["messageId"]
+        )
+        return False
+    logger.warning(
+        "Moved rejected message %s to the dead-letter queue: %s",
+        sqs_record["messageId"],
+        rejection_reason,
+    )
+    return True
+
+
 def forward_sqs_batch(lambda_event, inbox_forwarder, dedupe_field_name):
     failed_message_identifiers = []
     fifo_batch_has_failed = False
@@ -60,9 +110,10 @@ def forward_sqs_batch(lambda_event, inbox_forwarder, dedupe_field_name):
             continue
         try:
             inbox_forwarder.forward(map_sqs_record_to_event(sqs_record, dedupe_field_name))
-        except UnmappableEventError as mapping_error:
-            logger.error("Rejected message %s: %s", message_identifier, mapping_error)
-            failed_message_identifiers.append(message_identifier)
+        except PERMANENTLY_REJECTED_EVENT_ERRORS as rejection_error:
+            logger.error("Rejected message %s: %s", message_identifier, rejection_error)
+            if not move_rejected_record_to_dead_letter_queue(sqs_record, rejection_error):
+                failed_message_identifiers.append(message_identifier)
         except Exception:
             logger.exception("Could not forward message %s", message_identifier)
             failed_message_identifiers.append(message_identifier)

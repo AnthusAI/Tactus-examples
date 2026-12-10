@@ -215,14 +215,24 @@ def test_forwarder_may_complete_callbacks_and_use_the_table_but_not_fail_callbac
         ]
 
 
-def test_reactive_function_may_send_to_the_outbound_queue_only(template):
+def test_only_the_reactive_function_and_the_forwarder_may_send_to_queues(template):
     send_statements = [
         statement for statement in all_policy_statements(template) if "sqs:SendMessage" in actions_of(statement)
     ]
-    assert len(send_statements) == 1
-    queue_logical_name = send_statements[0]["Resource"]["Fn::GetAtt"][0]
-    assert queue_logical_name.startswith("OutboundQueue")
-    assert "DeadLetter" not in queue_logical_name
+    queue_logical_names = sorted(
+        statement["Resource"]["Fn::GetAtt"][0] for statement in send_statements
+    )
+    assert len(queue_logical_names) == 2
+    assert queue_logical_names[0].startswith("InboundDeadLetterQueue")
+    assert queue_logical_names[1].startswith("OutboundQueue")
+
+
+def test_forwarder_dead_letters_rejected_messages_to_the_inbound_dead_letter_queue(template):
+    forwarder = find_function_by_handler_or_command(template, "event_forwarder.handler")
+    dead_letter_queue_url = forwarder["Environment"]["Variables"][
+        "TACTUS_FORWARDER_DEAD_LETTER_QUEUE_URL"
+    ]
+    assert dead_letter_queue_url["Ref"].startswith("InboundDeadLetterQueue")
 
 
 def test_sender_is_a_plain_python_function_without_credentials(template):
