@@ -114,6 +114,7 @@ class EventDrivenDeskStack(Stack):
             "TACTUS_REACTIVE_OUTBOUND_QUEUE_FIFO": "true" if outbound_queue_is_fifo else "false",
         }
         reactive_function_environment.update(operator_policy_environment(self))
+        reactive_function_environment["DSPY_CACHEDIR"] = "/tmp/dspy_cache"
         openai_secret_id = self.node.try_get_context("openai_secret_id")
         if openai_secret_id:
             reactive_function_environment["TACTUS_MODEL_KEY_SECRET_ID"] = openai_secret_id

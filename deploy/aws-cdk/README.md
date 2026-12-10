@@ -1,6 +1,6 @@
 # Deploy a long-running Tactus procedure as an AWS Lambda durable function
 
-This directory holds three CDK stacks in one app. `TactusShortRunDesk` runs a reactive agent built from short runs on plain Lambda: jump to [Short-run mode](#short-run-mode-the-support-agent-on-plain-lambda), which is the recommended design for a reactive agent. `TactusDurableLongRunning` (this page, up to [Run the tests](#run-the-tests)) runs a procedure that waits for one person's approval. `TactusEventDrivenDesk` runs a reactive procedure that waits for a stream of events: jump to [Event-driven mode](#event-driven-mode-the-reactive-refund-desk). Name the stack you want, for example `cdk deploy TactusEventDrivenDesk`, because the app contains both.
+This directory holds three CDK stacks in one app. `TactusShortRunDesk` runs a reactive agent built from short runs on plain Lambda: jump to [Short-run mode](#short-run-mode-the-support-agent-on-plain-lambda), which is the recommended design for a reactive agent. `TactusDurableLongRunning` (this page, up to [Run the tests](#run-the-tests)) runs a procedure that waits for one person's approval. `TactusEventDrivenDesk` runs a reactive procedure that waits for a stream of events: jump to [Event-driven mode](#event-driven-mode-the-reactive-refund-desk). Name the stack you want, for example `cdk deploy TactusEventDrivenDesk`, because the app contains all three.
 
 Imagine an agent that drafts a release announcement. A person has to approve it, and the person might answer in ten minutes or in two days. Then the announcement has to sit through a cooling-off period before it goes out. You do not want a server running, or a Lambda bill ticking, while everyone waits.
 
@@ -21,12 +21,12 @@ Stack outputs: `FunctionName`, `FunctionQualifier` (`live`), `ApprovalEndpointUr
 
 ## Before you start
 
-You need an AWS account with credentials configured, a region where Lambda durable functions are available, Docker (to build the image), Node.js with a current AWS CDK CLI (`npm install -g aws-cdk@latest`; a CLI that is older than the `aws-cdk-lib` in `requirements.txt` stops with "Cloud assembly schema version mismatch"), and Python 3.11 or newer. The agent in the example uses OpenAI, so you also need an OpenAI API key.
+You need an AWS account with credentials configured, a region where Lambda durable functions are available, Docker (to build the image), Node.js with a current AWS CDK CLI (`npm install -g aws-cdk@latest`; a CLI that is older than the `aws-cdk-lib` in `requirements.txt` stops with "Cloud assembly schema version mismatch"); if the installed one is too old, run every command as `npx aws-cdk@2 ...`, and Python 3.11 or newer. The agent in the example uses OpenAI, so you also need an OpenAI API key.
 
 Store the key in Secrets Manager once:
 
 ```bash
-aws secretsmanager create-secret --name tactus/openai-api-key --secret-string "sk-..."
+aws secretsmanager create-secret --name tactus/openai-api-key --secret-string file:///dev/stdin
 ```
 
 ## Deploy
@@ -43,8 +43,8 @@ Context options (`-c name=value`):
 
 | Option | Meaning |
 | --- | --- |
-| `openai_secret_id` | Name of the Secrets Manager secret holding the OpenAI key. The function reads it itself at cold start (`TACTUS_MODEL_KEY_SECRET_ID`), so the key never appears in the function configuration or the template. |
-| `tactus_requirement` | The pip requirement installed into the image. Default `tactus[aws-durable]`. Until a Tactus release includes the durable adapter, point it at the source branch, for example `"tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@claude/project-thread-wsl36j"`. |
+| `openai_secret_id` | Name of the Secrets Manager secret holding the OpenAI key. The sample refund desk in this stack has no agent and never calls a model, so this option only matters once you replace it with a procedure that does. The function reads it itself at cold start (`TACTUS_MODEL_KEY_SECRET_ID`), so the key never appears in the function configuration or the template. |
+| `tactus_requirement` | The pip requirement installed into the image. Default `tactus[aws-durable]`. Until a Tactus release includes the durable adapter, point it at the source branch, for example `"tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@claude/project-thread-leer3n"`. |
 
 ## Invoke
 
@@ -55,7 +55,7 @@ FUNCTION_NAME=$(aws cloudformation describe-stacks --stack-name TactusDurableLon
   --query "Stacks[0].Outputs[?OutputKey=='FunctionName'].OutputValue" --output text)
 
 aws lambda invoke \
-  --function-name "$FUNCTION_NAME:live" \
+  --function-name "${FUNCTION_NAME}:live" \
   --invocation-type Event \
   --cli-binary-format raw-in-base64-out \
   --payload '{"topic": "the 2.0 release"}' \
@@ -70,7 +70,7 @@ Listing executions takes the bare function name: an alias is rejected with "Cann
 aws logs tail "/aws/lambda/$FUNCTION_NAME" --since 10m | grep "Durable approval requested"
 ```
 
-The line contains `callback_id=...`. The function's log group name is generated by CDK; read it from `aws lambda get-function-configuration --function-name "$FUNCTION_NAME:live" --query LoggingConfig.LogGroup`.
+The line contains `callback_id=...`. The function's log group name is generated by CDK; read it from `aws lambda get-function-configuration --function-name "${FUNCTION_NAME}:live" --query LoggingConfig.LogGroup`.
 
 ## Approve
 
@@ -102,16 +102,20 @@ boto3.client("lambda").send_durable_execution_callback_success(
 
 After approval the function waits out `cooling_off_until` (default 2030-01-01, so pass a nearer date in the payload to see it finish) and returns `{"approved": true, "announcement": "..."}`.
 
+## Redeploying while executions are in flight
+
+A paused durable execution is pinned to the function version that started it. If you redeploy a tighter policy while an execution waits for approval, it resumes on the OLD version, with the old policy: in testing, a refund of 900 went through on a resumed run that the new cap denies. Before you tighten a policy, stop or finish the in-flight executions (`aws lambda stop-durable-execution --durable-execution-arn <arn>`), then deploy. A redeploy while an execution is paused also blocks CloudFormation from cleaning up the old function version until that execution ends: one deploy took 508 seconds for this reason.
+
 ## Options for every stack
 
 These context options apply to every stack in this app:
 
 | Option | Meaning |
 | --- | --- |
-| `stack_name_suffix` | Appended to every stack name, so `-c stack_name_suffix=Test1` deploys `TactusShortRunDeskTest1`. Use it to run a second copy beside the first, and pass the same value to `cdk destroy`. |
-| `bootstrap_qualifier` | The qualifier of a customized `cdk bootstrap --qualifier <value>`. Without it the stacks use the default qualifier `hnb659fds`. |
+| `stack_name_suffix` | Appended to every stack name (there is no prefix option; the suffix is also how you tell copies apart), so `-c stack_name_suffix=Test1` deploys `TactusShortRunDeskTest1`. Use it to run a second copy beside the first, and pass the same value to `cdk destroy`. |
+| `bootstrap_qualifier` | The qualifier of a customized `cdk bootstrap --qualifier <value>`. Without it the stacks use the default qualifier `hnb659fds`. When you delete a bootstrap you made for testing, remember that deleting its toolkit stack leaves the staging S3 bucket behind: empty and delete that bucket by hand. |
 | `stacks` | A comma-separated list of the stacks to create, from `TactusDurableLongRunning`, `TactusEventDrivenDesk` and `TactusShortRunDesk`. Default `all`. Pass it as `-c stacks=TactusShortRunDesk` so that synthesizing and deploying touches only that stack's image instead of all three. |
-| `operator_policy_file` | Path to a Dogwood operator policy file on your machine. It is baked into the image as `/var/task/operator_policy.json` and the function gets `TACTUS_OPERATOR_POLICY_PATH` pointing at it, so the operator layer is enforced in addition to the procedure's own policy. It needs a Tactus build whose Lambda handlers read that variable (`claude/project-thread-wsl36j` does not have it yet; until a release ships, set `tactus_requirement` to the `claude/project-thread-leer3n` branch of Tactus, which includes the operator-policy work from Tactus PR 152 as well as the short-run code). |
+| `operator_policy_file` | Path to a Dogwood operator policy file on your machine. It is baked into the image as `/var/task/operator_policy.dw` and the function gets `TACTUS_OPERATOR_POLICY_PATH` pointing at it, so the operator layer is enforced in addition to the procedure's own policy. It needs a Tactus build whose Lambda handlers read that variable (`claude/project-thread-leer3n` does not have it yet; until a release ships, set `tactus_requirement` to the `claude/project-thread-leer3n` branch of Tactus, which includes the operator-policy work from Tactus PR 152 as well as the short-run code). |
 
 ## Tear down
 
@@ -137,9 +141,9 @@ The tests synthesize both stacks and check the templates (durable configuration,
 
 Verified on real AWS (account deployed with `cdk deploy`, region us-east-2, 9 December 2026):
 
-- `cdk bootstrap`, `cdk deploy` and the container image build (Python 3.13 base, `tactus[aws-durable]` installed from the `claude/project-thread-wsl36j` branch). The stack deploys in about 75 seconds after the image is pushed.
+- `cdk bootstrap`, `cdk deploy` and the container image build (Python 3.13 base, `tactus[aws-durable]` installed from the `claude/project-thread-leer3n` branch). The stack deploys in about 75 seconds after the image is pushed.
 - The Lambda container runtime accepts the module-level `handler` of `tactus.adapters.aws_durable.lambda_handler`, and the durable decorator works inside the image.
-- Invoking `$FUNCTION_NAME:live` asynchronously starts a durable execution, and `list-durable-executions-by-function` shows it (with the bare function name, not the alias).
+- Invoking `${FUNCTION_NAME}:live` asynchronously starts a durable execution, and `list-durable-executions-by-function` shows it (with the bare function name, not the alias).
 - The approval pause: the execution saves a callback, writes the `Durable approval requested: callback_id=...` line to CloudWatch in JSON log format, and stops. Its history shows `CallbackStarted` and then no invocation until the answer arrives.
 - A real `POST /callbacks/<callback_id>` with the bearer token returns 200 and resumes the execution. Without the token it returns 401, with a body that is not JSON 400, with a made-up id 400, and for an answered callback 410.
 - The timed wait (`Procedure.defer`): the history shows `WaitStarted`, then no Lambda invocation for the 2 minutes 40 seconds of the wait, then `WaitSucceeded` and `ExecutionSucceeded` with `{"approved": true, ...}`.
@@ -204,7 +208,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 cdk bootstrap
 cdk deploy TactusEventDrivenDesk \
-  -c tactus_requirement="tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@claude/project-thread-wsl36j" \
+  -c tactus_requirement="tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@claude/project-thread-leer3n" \
   -c openai_secret_id=<name of your Secrets Manager secret holding the OpenAI key>
 ```
 
@@ -212,7 +216,7 @@ Context options (`-c name=value`):
 
 | Option | Meaning |
 | --- | --- |
-| `tactus_requirement` | The pip requirement installed into the image. Default `tactus[aws-durable]`, which works only once a Tactus release contains the reactive adapter. Until then point it at a source branch as shown; `claude/project-thread-wsl36j` carries the durable, reactive and short-run code together. |
+| `tactus_requirement` | The pip requirement installed into the image. Default `tactus[aws-durable]`, which works only once a Tactus release contains the reactive adapter. Until then point it at a source branch as shown; `claude/project-thread-leer3n` carries the durable, reactive and short-run code together. |
 | `openai_secret_id` | Name of a Secrets Manager secret whose plain-text value is the OpenAI API key. The function reads it itself at cold start (`TACTUS_MODEL_KEY_SECRET_ID`), so the key never appears in the function configuration or the template. Without it, the function has no model key. |
 | `fifo_inbound_queue` | `true` makes the inbound queue FIFO, with content-based deduplication, when you need strict ordering. Senders must then set a message group id. The forwarder stops a FIFO batch at the first failure so order is kept. Default `false`. |
 | `fifo_outbound_queue` | `true` makes the outbound queue FIFO. The adapter sets the message id as the deduplication id and the channel as the group id. Default `false`. |
@@ -283,17 +287,14 @@ You should see a line such as `Outbound message channel=email id=refund-reply-m-
 
 ### Stop and tear down
 
-Ask the execution to finish by setting the stop flag with the adapter, then wait for it to return its summary:
+Ask the execution to finish with the stop command, which sets the stop flag and wakes an idle execution so it sees the flag, then wait for it to return its summary:
 
-```python
-import boto3
-from tactus.adapters.aws_durable.reactive_dynamodb_store import DynamoDbReactiveStore
-
-table = boto3.resource("dynamodb").Table("<InboxTableName>")
-DynamoDbReactiveStore(table, "refund-desk").request_stop()
+```bash
+tactus durable status --table <InboxTableName> --inbox-id refund-desk
+tactus durable stop --table <InboxTableName> --inbox-id refund-desk
 ```
 
-The stop flag stays in the table. Before starting a new execution on the same inbox, call `clear_stop_request()` on the store. If you tear the stack down while the execution is still running, stop it first with `aws lambda stop-durable-execution --durable-execution-arn <arn>`: on real AWS, `cdk destroy` otherwise fails deleting the function version ("Exceeded attempts to wait") and leaves the stack in `DELETE_FAILED`. Then:
+Do not set the flag with `DynamoDbReactiveStore.request_stop()` alone: that writes the flag but does not wake an idle execution, so nothing happens until the next event. `tactus durable outbox` lists what the desk sent (`--denied` shows only messages a policy denied). The stop flag stays in the table. Before starting a new execution on the same inbox, run `tactus durable clear-stop --table <InboxTableName> --inbox-id refund-desk`, and start it with a new `--durable-execution-name`: starting again with the name of a finished execution returns 202 and the old finished execution, so nothing new runs. If you tear the stack down while the execution is still running, stop it first with `aws lambda stop-durable-execution --durable-execution-arn <arn>`: on real AWS, `cdk destroy` otherwise fails deleting the function version ("Exceeded attempts to wait") and leaves the stack in `DELETE_FAILED`. Then:
 
 ```bash
 cdk destroy TactusEventDrivenDesk
@@ -310,7 +311,7 @@ This deletes the function, table, queues, rules and log groups, including everyt
 
 ### What has and has not been verified
 
-Verified on real AWS (`cdk deploy TactusEventDrivenDesk`, us-east-2, 9 December 2026, Tactus installed from `claude/track-b-b7`):
+Verified on real AWS (`cdk deploy TactusEventDrivenDesk`, us-east-2, 9 December 2026, Tactus installed from `claude/project-thread-leer3n`):
 
 - The stack deploys: image build, DynamoDB table, both queues, both EventBridge rules, the forwarder and the sender.
 - The container runtime resolves the module-level `handler` of `reactive_lambda_handler`, and the reactive execution starts under the stable name `refund-desk-main`. Starting it a second time returned the same execution ARN, and only one execution existed.
@@ -340,13 +341,15 @@ Stack outputs: `FunctionName`, `SessionTableName`, `SessionIdentifier` (`support
 
 ### Prerequisites
 
+Install from the `claude/project-thread-leer3n` branch of Tactus until a release contains `tactus.session`: it has the short-run host, the durable and reactive adapters, the `tactus durable` commands and the operator-policy handler support, all together. The first cold start of a function takes about ten seconds to initialize and 20 to 36 seconds before the first agent step, so the first event after a quiet period is slow.
+
 Pin Tactus to a commit when you install from a branch, for example `-c tactus_requirement="tactus[aws] @ git+https://github.com/AnthusAI/Tactus@<commit sha>"`. Docker caches the `pip install` layer by the requirement text, so a branch name that has not changed reuses the old build even after the branch moved. Run only one `cdk deploy` per account at a time on one machine, because parallel deploys share one Docker registry login and can break each other's image pushes.
 
 Docker must be running, because CDK builds the container image. The CDK CLI must be at least as new as the `aws-cdk-lib` in `requirements.txt`: an old CLI stops with "Cloud assembly schema version mismatch", and `npx aws-cdk@2 ...` always works. The account and region must be bootstrapped (`cdk bootstrap`). The first deploy takes about ten minutes, mostly building and pushing the image; CloudFormation itself takes about 90 seconds.
 
 ### Deploy
 
-The agent uses OpenAI, so store the key in Secrets Manager once, as for the other stack (`aws secretsmanager create-secret --name tactus/openai-api-key --secret-string "sk-..."`), then:
+The agent uses OpenAI, so store the key in Secrets Manager once, as for the other stack (`aws secretsmanager create-secret --name tactus/openai-api-key --secret-string file:///dev/stdin`), then:
 
 ```bash
 cd deploy/aws-cdk

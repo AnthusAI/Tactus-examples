@@ -28,6 +28,7 @@ class DurableLongRunningStack(Stack):
         openai_secret_id = self.node.try_get_context("openai_secret_id")
 
         procedure_environment = dict(operator_policy_environment(self))
+        procedure_environment["DSPY_CACHEDIR"] = "/tmp/dspy_cache"
         if openai_secret_id:
             procedure_environment["TACTUS_MODEL_KEY_SECRET_ID"] = openai_secret_id
 

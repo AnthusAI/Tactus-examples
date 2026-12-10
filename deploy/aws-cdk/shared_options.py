@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 OPERATOR_POLICY_ENVIRONMENT_VARIABLE = "TACTUS_OPERATOR_POLICY_PATH"
-OPERATOR_POLICY_IMAGE_PATH = "/var/task/operator_policy.json"
+OPERATOR_POLICY_IMAGE_PATH = "/var/task/operator_policy.dw"
 
 
 def operator_policy_build_argument(construct) -> Dict[str, str]:

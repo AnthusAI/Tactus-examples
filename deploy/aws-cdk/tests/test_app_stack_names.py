@@ -51,7 +51,7 @@ def test_stacks_context_synthesizes_only_the_named_stack(tmp_path):
 
 
 def test_operator_policy_file_is_passed_to_the_image_and_the_function_environment(tmp_path):
-    policy_file = tmp_path / "operator_policy.json"
+    policy_file = tmp_path / "operator_policy.dw"
     policy_file.write_text('{"rules": []}')
     output_directory = tmp_path / "out"
     output_directory.mkdir()
