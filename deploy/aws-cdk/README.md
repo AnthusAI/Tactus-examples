@@ -122,7 +122,7 @@ The tests synthesize both stacks and check the templates (durable configuration,
 
 ## What has and has not been verified
 
-Verified on real AWS (account deployed with `cdk deploy`, region us-east-2, 9 December 2026):
+Verified on real AWS (deployed with `cdk deploy`, region us-east-2, 9 December 2026):
 
 - `cdk bootstrap`, `cdk deploy` and the container image build (Python 3.13 base, `tactus[aws-durable]` installed from the `feature/durable-lambda-track-a` branch). The stack deploys in about 75 seconds after the image is pushed.
 - The Lambda container runtime accepts the module-level `handler` of `tactus.adapters.aws_durable.lambda_handler`, and the durable decorator works inside the image.
@@ -133,12 +133,16 @@ Verified on real AWS (account deployed with `cdk deploy`, region us-east-2, 9 De
 - The callback timeout path: with a 45 second approval timeout and no answer, the history shows `CallbackTimedOut`, and the procedure finishes with its `default` (`approved` false) without reaching the timed wait.
 - Each resume replays the procedure body (the workflow function starts again), but the approval callback is created only once per execution.
 
-These were run with a model-free copy of the procedure (the same approval and wait, with the drafting agent replaced by a fixed string), because the OpenAI key available for the run was rejected with a 401. The deployed stack with the real `procedure.tac` reaches the agent step, and the failure there is a clean, non-retried durable failure with the provider's error.
+The real model step was verified too, with the deployed `procedure.tac` and the `gpt-6-luna` model through the key in Secrets Manager:
+
+- The drafting agent step ran once (`00000_agent_drafter_turn` appears once in the execution history, taking about 3 seconds), the execution paused at the approval, and after the approval callback and the timed wait it succeeded with `{"approved": true, "announcement": "Version 2.0 is now available. Explore the latest release today."}`.
+- The procedure body ran again on every resume (three invocations in total), but the saved agent step was reused: the history has no second agent step, and the model was called once per execution.
+
+Running it for real found a bug in the example itself, now fixed: the agent had the `done` tool, which made the turn's `output` empty (the announcement came back as `"nil"`), and then, because the procedure's own output schema applied to the agent, `output` was a table. The agent now declares its own `output = { announcement = ... }` and the procedure reads `output.announcement` (the specifications still pass with `--mock`).
 
 Not verified against real AWS:
 
-- The drafting agent step with a real model, and that a replay does not call the model again (checkpointing of the agent step is tested locally in the Tactus repository, not on AWS).
-- Weeks-long executions, and what happens at AWS's operation and time limits.
+- Executions that last for days or weeks, and what happens at AWS's operation and time limits.
 - Costs beyond the observation that each invocation of the idle execution billed well under a second.
 
 The default `tactus[aws-durable]` requirement only works once a Tactus release contains the durable adapter.
