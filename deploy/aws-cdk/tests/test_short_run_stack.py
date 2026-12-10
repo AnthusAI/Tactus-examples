@@ -10,7 +10,7 @@ from short_run_demo.stack import ShortRunDeskStack
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 CHAPTER_PROCEDURE_PATH = REPOSITORY_ROOT / "08-reactive-agents" / "01-short-run-support-agent.tac"
-SHA256_OF_TACTUS_EXAMPLE_87 = "3587493545f51de46b16d6d15dbf1166f15e363dbcf96f2da25aafb832e26921"
+SHA256_OF_TACTUS_EXAMPLE_87 = "5b823378b16389ff9aa6ed95034e13a8e3a1195cea197e56f02848de979759fc"
 
 
 @pytest.fixture(scope="module")
