@@ -113,11 +113,7 @@ class EventDrivenDeskStack(Stack):
         }
         openai_secret_id = self.node.try_get_context("openai_secret_id")
         if openai_secret_id:
-            reactive_function_environment["OPENAI_API_KEY"] = (
-                secretsmanager.Secret.from_secret_name_v2(
-                    self, "OpenAiApiKeySecret", openai_secret_id
-                ).secret_value.unsafe_unwrap()
-            )
+            reactive_function_environment["TACTUS_MODEL_KEY_SECRET_ID"] = openai_secret_id
 
         self.reactive_function = lambda_.DockerImageFunction(
             self,
@@ -142,6 +138,10 @@ class EventDrivenDeskStack(Stack):
         self.reactive_function.role.add_managed_policy(
             iam.ManagedPolicy.from_aws_managed_policy_name(DURABLE_EXECUTION_POLICY_NAME)
         )
+        if openai_secret_id:
+            secretsmanager.Secret.from_secret_name_v2(
+                self, "OpenAiApiKeySecret", openai_secret_id
+            ).grant_read(self.reactive_function)
         self.reactive_function.add_to_role_policy(self.inbox_table_policy_statement())
         self.outbound_queue.grant_send_messages(self.reactive_function)
         self.function_alias = lambda_.Alias(

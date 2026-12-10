@@ -211,7 +211,7 @@ Context options (`-c name=value`):
 | Option | Meaning |
 | --- | --- |
 | `tactus_requirement` | The pip requirement installed into the image. Default `tactus[aws-durable]`, which works only once a Tactus release contains the reactive adapter. Until then point it at a source branch as shown; `claude/project-thread-wsl36j` carries the durable, reactive and short-run code together. |
-| `openai_secret_id` | Name of a Secrets Manager secret whose plain-text value is the OpenAI API key. The stack reads it at deploy time and puts it into the reactive function's `OPENAI_API_KEY`. Without it, the function has no model key. |
+| `openai_secret_id` | Name of a Secrets Manager secret whose plain-text value is the OpenAI API key. The function reads it itself at cold start (`TACTUS_MODEL_KEY_SECRET_ID`), so the key never appears in the function configuration or the template. Without it, the function has no model key. |
 | `fifo_inbound_queue` | `true` makes the inbound queue FIFO, with content-based deduplication, when you need strict ordering. Senders must then set a message group id. The forwarder stops a FIFO batch at the first failure so order is kept. Default `false`. |
 | `fifo_outbound_queue` | `true` makes the outbound queue FIFO. The adapter sets the message id as the deduplication id and the channel as the group id. Default `false`. |
 | `heartbeat_enabled` | `false` creates the heartbeat rule disabled. Do this to watch the `mail_feed_went_quiet` silence rule fire after 15 minutes. Default `true`. |

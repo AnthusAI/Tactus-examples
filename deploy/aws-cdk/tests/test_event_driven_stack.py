@@ -318,7 +318,9 @@ def test_openai_secret_context_puts_the_key_into_the_reactive_function_environme
         if "TACTUS_PROCEDURE_PATH" in function["Properties"].get("Environment", {}).get("Variables", {})
     ]
     assert len(reactive_environments) == 1
-    assert "OPENAI_API_KEY" in reactive_environments[0]
+    assert reactive_environments[0]["TACTUS_MODEL_KEY_SECRET_ID"] == "acc-dogfood/openai"
+    assert "OPENAI_API_KEY" not in reactive_environments[0]
+    assert "secretsmanager:GetSecretValue" in json.dumps(template_with_secret.to_json())
 
 
 def test_reactive_function_has_no_openai_key_without_the_secret_context(template):

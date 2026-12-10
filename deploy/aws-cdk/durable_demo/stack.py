@@ -27,9 +27,7 @@ class DurableLongRunningStack(Stack):
 
         procedure_environment = {}
         if openai_secret_id:
-            procedure_environment["OPENAI_API_KEY"] = secretsmanager.Secret.from_secret_name_v2(
-                self, "OpenAiApiKeySecret", openai_secret_id
-            ).secret_value.unsafe_unwrap()
+            procedure_environment["TACTUS_MODEL_KEY_SECRET_ID"] = openai_secret_id
 
         self.procedure_function = lambda_.DockerImageFunction(
             self,
@@ -56,6 +54,10 @@ class DurableLongRunningStack(Stack):
                 removal_policy=RemovalPolicy.DESTROY,
             ),
         )
+        if openai_secret_id:
+            secretsmanager.Secret.from_secret_name_v2(
+                self, "OpenAiApiKeySecret", openai_secret_id
+            ).grant_read(self.procedure_function)
         self.procedure_function.role.add_managed_policy(
             iam.ManagedPolicy.from_aws_managed_policy_name(DURABLE_EXECUTION_POLICY_NAME)
         )
