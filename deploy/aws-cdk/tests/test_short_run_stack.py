@@ -49,9 +49,16 @@ def test_events_arrive_on_a_fifo_queue_with_a_dead_letter_queue_and_one_message_
     )
 
 
-def test_the_queue_does_not_drop_repeated_ticks_as_duplicates(template):
-    for queue in template.find_resources("AWS::SQS::Queue").values():
-        assert queue["Properties"].get("ContentBasedDeduplication") is not True
+def test_the_event_queue_accepts_scheduler_messages_that_carry_no_deduplication_id(template):
+    template.has_resource_properties(
+        "AWS::SQS::Queue", {"FifoQueue": True, "ContentBasedDeduplication": True, "VisibilityTimeout": 360}
+    )
+
+
+def test_every_tick_body_is_unique_so_content_deduplication_never_drops_a_tick(template):
+    schedule = list(template.find_resources("AWS::Scheduler::Schedule").values())[0]
+    tick_body = json.loads(schedule["Properties"]["Target"]["Input"])
+    assert tick_body["scheduled_time"] == "<aws.scheduler.scheduled-time>"
 
 
 def test_the_session_table_uses_the_keys_the_session_storage_expects(template):
@@ -72,7 +79,9 @@ def test_a_schedule_sends_a_tick_for_the_support_desk_session_every_minute(templ
     properties = schedules[0]["Properties"]
     assert properties["ScheduleExpression"] == "rate(1 minute)"
     assert properties["Target"]["SqsParameters"] == {"MessageGroupId": "support-desk"}
-    assert json.loads(properties["Target"]["Input"]) == {"session_id": "support-desk", "input": {"kind": "tick"}}
+    tick_body = json.loads(properties["Target"]["Input"])
+    assert tick_body["session_id"] == "support-desk"
+    assert tick_body["input"] == {"kind": "tick"}
 
 
 def test_the_function_can_use_the_table_and_does_not_get_more_than_it_needs(template):
@@ -81,3 +90,18 @@ def test_the_function_can_use_the_table_and_does_not_get_more_than_it_needs(temp
         statements.extend(policy["Properties"]["PolicyDocument"]["Statement"])
     table_statement = [s for s in statements if "dynamodb:PutItem" in s["Action"]][0]
     assert sorted(table_statement["Action"]) == ["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem"]
+
+
+def test_the_model_key_is_read_from_the_secret_at_run_time_and_never_placed_in_the_template():
+    secret_template = Template.from_stack(
+        ShortRunDeskStack(cdk.App(context={"openai_secret_id": "acc-dogfood/openai"}), "SecretStack")
+    )
+    functions = secret_template.find_resources("AWS::Lambda::Function")
+    variables = [
+        function["Properties"]["Environment"]["Variables"]
+        for function in functions.values()
+        if "TACTUS_SESSION_TABLE" in function["Properties"].get("Environment", {}).get("Variables", {})
+    ][0]
+    assert variables["TACTUS_MODEL_KEY_SECRET_ID"] == "acc-dogfood/openai"
+    assert "OPENAI_API_KEY" not in variables
+    assert "secretsmanager:GetSecretValue" in json.dumps(secret_template.to_json())

@@ -19,7 +19,7 @@ IMAGE_DOCKERFILE_PATH = "deploy/aws-cdk/short_run_function/Dockerfile"
 DEFAULT_TACTUS_REQUIREMENT = "tactus[aws]"
 SESSION_IDENTIFIER = "support-desk"
 FUNCTION_TIMEOUT = Duration.minutes(5)
-QUEUE_VISIBILITY_TIMEOUT = Duration.minutes(30)
+QUEUE_VISIBILITY_TIMEOUT = Duration.minutes(6)
 MAXIMUM_RECEIVE_COUNT_BEFORE_DEAD_LETTER = 3
 TICK_INTERVAL = Duration.minutes(1)
 TABLE_ACTIONS_FOR_SESSION_STORE = [
@@ -61,6 +61,7 @@ class ShortRunDeskStack(Stack):
             self,
             "EventQueue",
             fifo=True,
+            content_based_deduplication=True,
             visibility_timeout=QUEUE_VISIBILITY_TIMEOUT,
             retention_period=Duration.days(14),
             removal_policy=RemovalPolicy.DESTROY,
@@ -74,10 +75,9 @@ class ShortRunDeskStack(Stack):
             "TACTUS_PROCEDURE_PATH": "short_run_support_agent.tac",
             "TACTUS_SESSION_TABLE": self.session_table.table_name,
         }
+        function_environment["DSPY_CACHEDIR"] = "/tmp/dspy_cache"
         if openai_secret_id:
-            function_environment["OPENAI_API_KEY"] = secretsmanager.Secret.from_secret_name_v2(
-                self, "OpenAiApiKeySecret", openai_secret_id
-            ).secret_value.unsafe_unwrap()
+            function_environment["TACTUS_MODEL_KEY_SECRET_ID"] = openai_secret_id
 
         self.short_run_function = lambda_.DockerImageFunction(
             self,
@@ -107,6 +107,10 @@ class ShortRunDeskStack(Stack):
                 actions=TABLE_ACTIONS_FOR_SESSION_STORE, resources=[self.session_table.table_arn]
             )
         )
+        if openai_secret_id:
+            secretsmanager.Secret.from_secret_name_v2(
+                self, "OpenAiApiKeySecret", openai_secret_id
+            ).grant_read(self.short_run_function)
         self.short_run_function.add_event_source(
             lambda_event_sources.SqsEventSource(
                 self.event_queue, batch_size=1, report_batch_item_failures=True
@@ -127,7 +131,13 @@ class ShortRunDeskStack(Stack):
             target=scheduler.CfnSchedule.TargetProperty(
                 arn=self.event_queue.queue_arn,
                 role_arn=self.scheduler_role.role_arn,
-                input=json.dumps({"session_id": SESSION_IDENTIFIER, "input": {"kind": "tick"}}),
+                input=json.dumps(
+                    {
+                        "session_id": SESSION_IDENTIFIER,
+                        "input": {"kind": "tick"},
+                        "scheduled_time": "<aws.scheduler.scheduled-time>",
+                    }
+                ),
                 sqs_parameters=scheduler.CfnSchedule.SqsParametersProperty(
                     message_group_id=SESSION_IDENTIFIER
                 ),

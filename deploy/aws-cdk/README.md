@@ -330,11 +330,15 @@ Not verified against real AWS:
 | Resource | Purpose |
 | --- | --- |
 | Lambda function (container image) | Runs one short run per message with `tactus.session.lambda_handler.handler`. Batch size 1, timeout 5 minutes. |
-| SQS FIFO queue and dead-letter queue | Events for one session are grouped by `MessageGroupId`, so the session handles one event at a time. A message that fails three times moves to the dead-letter queue. |
+| SQS FIFO queue and dead-letter queue | Events for one session are grouped by `MessageGroupId`, so the session handles one event at a time. A message that fails three times moves to the dead-letter queue. The visibility timeout is 6 minutes, just above the function's 5-minute timeout, so a bad message reaches the dead-letter queue about 18 minutes after it arrives. Until then it blocks that session's group. |
 | DynamoDB table | The session: `State`, the agent's saved conversation, and the policy history. |
-| EventBridge Scheduler schedule | Puts `{"session_id": "support-desk", "input": {"kind": "tick"}}` on the queue every minute. |
+| EventBridge Scheduler schedule | Puts a tick on the queue every minute: `{"session_id": "support-desk", "input": {"kind": "tick"}, "scheduled_time": "<time>"}`. The queue has content-based deduplication on (a Scheduler target cannot set a deduplication id), so each tick body carries its own scheduled time to stay unique. |
 
 Stack outputs: `FunctionName`, `SessionTableName`, `SessionIdentifier` (`support-desk`), `EventQueueUrl`, `DeadLetterQueueUrl`, `FunctionLogGroupName`.
+
+### Prerequisites
+
+Docker must be running, because CDK builds the container image. The CDK CLI must be at least as new as the `aws-cdk-lib` in `requirements.txt`: an old CLI stops with "Cloud assembly schema version mismatch", and `npx aws-cdk@2 ...` always works. The account and region must be bootstrapped (`cdk bootstrap`). The first deploy takes about ten minutes, mostly building and pushing the image; CloudFormation itself takes about 90 seconds.
 
 ### Deploy
 
@@ -347,7 +351,7 @@ pip install -r requirements.txt
 cdk deploy TactusShortRunDesk -c openai_secret_id=tactus/openai-api-key
 ```
 
-Context values: `openai_secret_id` as above, `tactus_requirement` (a pip requirement for Tactus, default `tactus[aws]`; use `git+https://...` to test an unreleased branch), and `ticks_enabled` (`false` to stop the schedule).
+The function reads the secret itself when a cold start begins (`TACTUS_MODEL_KEY_SECRET_ID`), so the key never appears in the function configuration or the CloudFormation template. Context values: `openai_secret_id` as above, `stack_name_suffix` and `bootstrap_qualifier` (see [Running several copies](#running-several-copies-and-custom-bootstrap)), `tactus_requirement` (a pip requirement for Tactus, default `tactus[aws]`; use `git+https://...` to test an unreleased branch), and `ticks_enabled` (`false` to stop the schedule).
 
 ### Send events
 
@@ -373,7 +377,7 @@ aws logs tail "$(aws cloudformation describe-stacks --stack-name TactusShortRunD
   --query "Stacks[0].Outputs[?OutputKey=='FunctionLogGroupName'].OutputValue" --output text)" --follow
 ```
 
-Each run logs `session support-desk outcome: {...}` with the agent's reply. The second reply refers to the first email, because the session kept the conversation. Stop sending email, and after fifteen minutes the next tick logs an `alarm` outcome, once. The saved session is two items in the table, `session#support-desk` / `metadata` and `session#support-desk` / `policy`.
+The function logs about forty lines of runtime steps per run; filter for the result with `--filter-pattern outcome`. Each run logs `session support-desk outcome: {...}` with the agent's reply. The second reply refers to the first email, because the session kept the conversation. Stop sending email, and after fifteen minutes the next tick logs an `alarm` outcome, once. The saved session is two items in the table, `session#support-desk` / `metadata` and `session#support-desk` / `policy`.
 
 ### Tear down
 
