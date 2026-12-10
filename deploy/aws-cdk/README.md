@@ -43,7 +43,7 @@ Context options (`-c name=value`):
 
 | Option | Meaning |
 | --- | --- |
-| `openai_secret_id` | Name of the Secrets Manager secret holding the OpenAI key. It is resolved by CloudFormation at deploy time and stored in the function's environment, so treat the function's configuration as sensitive. |
+| `openai_secret_id` | Name of the Secrets Manager secret holding the OpenAI key. The function reads it itself at cold start (`TACTUS_MODEL_KEY_SECRET_ID`), so the key never appears in the function configuration or the template. |
 | `tactus_requirement` | The pip requirement installed into the image. Default `tactus[aws-durable]`. Until a Tactus release includes the durable adapter, point it at the source branch, for example `"tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@claude/project-thread-wsl36j"`. |
 
 ## Invoke
