@@ -102,14 +102,16 @@ boto3.client("lambda").send_durable_execution_callback_success(
 
 After approval the function waits out `cooling_off_until` (default 2030-01-01, so pass a nearer date in the payload to see it finish) and returns `{"approved": true, "announcement": "..."}`.
 
-## Running several copies and custom bootstrap
+## Options for every stack
 
-Two context options apply to every stack in this app:
+These context options apply to every stack in this app:
 
 | Option | Meaning |
 | --- | --- |
 | `stack_name_suffix` | Appended to every stack name, so `-c stack_name_suffix=Test1` deploys `TactusShortRunDeskTest1`. Use it to run a second copy beside the first, and pass the same value to `cdk destroy`. |
 | `bootstrap_qualifier` | The qualifier of a customized `cdk bootstrap --qualifier <value>`. Without it the stacks use the default qualifier `hnb659fds`. |
+| `stacks` | A comma-separated list of the stacks to create, from `TactusDurableLongRunning`, `TactusEventDrivenDesk` and `TactusShortRunDesk`. Default `all`. Pass it as `-c stacks=TactusShortRunDesk` so that synthesizing and deploying touches only that stack's image instead of all three. |
+| `operator_policy_file` | Path to a Dogwood operator policy file on your machine. It is baked into the image as `/var/task/operator_policy.json` and the function gets `TACTUS_OPERATOR_POLICY_PATH` pointing at it, so the operator layer is enforced in addition to the procedure's own policy. It needs a Tactus build whose Lambda handlers read that variable (the `claude/project-thread-wsl36j` branch plus the operator-policy work from Tactus PR 152). |
 
 ## Tear down
 
@@ -194,7 +196,7 @@ Stack outputs: `FunctionName`, `FunctionQualifier`, `DurableExecutionName`, `Sta
 
 ### Deploy
 
-The image is built from the repository root, so run the CLI from here but expect Docker to send only four files (see `.dockerignore` at the repository root).
+The image is built from the repository root, so run the CLI from here but Docker receives only the `.tac` files of chapters 08 and 09, the forwarder sources and the two Dockerfiles (see `.dockerignore` at the repository root). Put your own procedure in one of those chapter folders and it is included without editing `.dockerignore`.
 
 ```bash
 cd deploy/aws-cdk
@@ -351,7 +353,7 @@ pip install -r requirements.txt
 cdk deploy TactusShortRunDesk -c openai_secret_id=tactus/openai-api-key
 ```
 
-The function reads the secret itself when a cold start begins (`TACTUS_MODEL_KEY_SECRET_ID`), so the key never appears in the function configuration or the CloudFormation template. Context values: `openai_secret_id` as above, `stack_name_suffix` and `bootstrap_qualifier` (see [Running several copies](#running-several-copies-and-custom-bootstrap)), `tactus_requirement` (a pip requirement for Tactus, default `tactus[aws]`; use `git+https://...` to test an unreleased branch), and `ticks_enabled` (`false` to stop the schedule).
+The function reads the secret itself when a cold start begins (`TACTUS_MODEL_KEY_SECRET_ID`), so the key never appears in the function configuration or the CloudFormation template. Context values: `openai_secret_id` as above, `stack_name_suffix` and `bootstrap_qualifier` (see [Running several copies](#options-for-every-stack)), `tactus_requirement` (a pip requirement for Tactus, default `tactus[aws]`; use `git+https://...` to test an unreleased branch), and `ticks_enabled` (`false` to stop the schedule).
 
 ### Send events
 

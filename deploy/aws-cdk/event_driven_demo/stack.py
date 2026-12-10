@@ -13,6 +13,8 @@ from aws_cdk import aws_secretsmanager as secretsmanager
 from aws_cdk import aws_sqs as sqs
 from constructs import Construct
 
+from shared_options import operator_policy_build_argument, operator_policy_environment
+
 DEPLOY_DIRECTORY = Path(__file__).resolve().parent.parent
 REPOSITORY_ROOT_DIRECTORY = DEPLOY_DIRECTORY.parent.parent
 IMAGE_DOCKERFILE_PATH = "deploy/aws-cdk/event_driven_function/Dockerfile"
@@ -101,7 +103,7 @@ class EventDrivenDeskStack(Stack):
         reactive_image_code_arguments = {
             "platform": ecr_assets.Platform.LINUX_AMD64,
             "file": IMAGE_DOCKERFILE_PATH,
-            "build_args": {"TACTUS_REQUIREMENT": tactus_requirement},
+            "build_args": {"TACTUS_REQUIREMENT": tactus_requirement, **operator_policy_build_argument(self)},
         }
 
         reactive_function_environment = {
@@ -111,6 +113,7 @@ class EventDrivenDeskStack(Stack):
             "TACTUS_REACTIVE_OUTBOUND_QUEUE_URL": self.outbound_queue.queue_url,
             "TACTUS_REACTIVE_OUTBOUND_QUEUE_FIFO": "true" if outbound_queue_is_fifo else "false",
         }
+        reactive_function_environment.update(operator_policy_environment(self))
         openai_secret_id = self.node.try_get_context("openai_secret_id")
         if openai_secret_id:
             reactive_function_environment["TACTUS_MODEL_KEY_SECRET_ID"] = openai_secret_id

@@ -8,6 +8,8 @@ from aws_cdk import aws_logs as logs
 from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
+from shared_options import operator_policy_build_argument, operator_policy_environment
+
 DEPLOY_DIRECTORY = Path(__file__).resolve().parent.parent
 DEFAULT_TACTUS_REQUIREMENT = "tactus[aws-durable]"
 FUNCTION_ALIAS_NAME = "live"
@@ -25,7 +27,7 @@ class DurableLongRunningStack(Stack):
         )
         openai_secret_id = self.node.try_get_context("openai_secret_id")
 
-        procedure_environment = {}
+        procedure_environment = dict(operator_policy_environment(self))
         if openai_secret_id:
             procedure_environment["TACTUS_MODEL_KEY_SECRET_ID"] = openai_secret_id
 
@@ -35,7 +37,7 @@ class DurableLongRunningStack(Stack):
             code=lambda_.DockerImageCode.from_image_asset(
                 str(DEPLOY_DIRECTORY / "function"),
                 platform=ecr_assets.Platform.LINUX_AMD64,
-                build_args={"TACTUS_REQUIREMENT": tactus_requirement},
+                build_args={"TACTUS_REQUIREMENT": tactus_requirement, **operator_policy_build_argument(self)},
             ),
             architecture=lambda_.Architecture.X86_64,
             memory_size=1024,

@@ -13,6 +13,8 @@ from aws_cdk import aws_secretsmanager as secretsmanager
 from aws_cdk import aws_sqs as sqs
 from constructs import Construct
 
+from shared_options import operator_policy_build_argument, operator_policy_environment
+
 DEPLOY_DIRECTORY = Path(__file__).resolve().parent.parent
 REPOSITORY_ROOT_DIRECTORY = DEPLOY_DIRECTORY.parent.parent
 IMAGE_DOCKERFILE_PATH = "deploy/aws-cdk/short_run_function/Dockerfile"
@@ -75,6 +77,7 @@ class ShortRunDeskStack(Stack):
             "TACTUS_PROCEDURE_PATH": "short_run_support_agent.tac",
             "TACTUS_SESSION_TABLE": self.session_table.table_name,
         }
+        function_environment.update(operator_policy_environment(self))
         function_environment["DSPY_CACHEDIR"] = "/tmp/dspy_cache"
         if openai_secret_id:
             function_environment["TACTUS_MODEL_KEY_SECRET_ID"] = openai_secret_id
@@ -87,7 +90,7 @@ class ShortRunDeskStack(Stack):
                 cmd=["tactus.session.lambda_handler.handler"],
                 platform=ecr_assets.Platform.LINUX_AMD64,
                 file=IMAGE_DOCKERFILE_PATH,
-                build_args={"TACTUS_REQUIREMENT": tactus_requirement},
+                build_args={"TACTUS_REQUIREMENT": tactus_requirement, **operator_policy_build_argument(self)},
             ),
             architecture=lambda_.Architecture.X86_64,
             memory_size=1024,
