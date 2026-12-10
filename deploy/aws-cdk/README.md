@@ -44,7 +44,7 @@ Context options (`-c name=value`):
 | Option | Meaning |
 | --- | --- |
 | `openai_secret_id` | Name of the Secrets Manager secret holding the OpenAI key. It is resolved by CloudFormation at deploy time and stored in the function's environment, so treat the function's configuration as sensitive. |
-| `tactus_requirement` | The pip requirement installed into the image. Default `tactus[aws-durable]`. Until a Tactus release includes the durable adapter, point it at the source branch, for example `"tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@feature/durable-lambda-track-a"`. |
+| `tactus_requirement` | The pip requirement installed into the image. Default `tactus[aws-durable]`. Until a Tactus release includes the durable adapter, point it at the source branch, for example `"tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@claude/project-thread-wsl36j"`. |
 
 ## Invoke
 
@@ -102,6 +102,15 @@ boto3.client("lambda").send_durable_execution_callback_success(
 
 After approval the function waits out `cooling_off_until` (default 2030-01-01, so pass a nearer date in the payload to see it finish) and returns `{"approved": true, "announcement": "..."}`.
 
+## Running several copies and custom bootstrap
+
+Two context options apply to every stack in this app:
+
+| Option | Meaning |
+| --- | --- |
+| `stack_name_suffix` | Appended to every stack name, so `-c stack_name_suffix=Test1` deploys `TactusShortRunDeskTest1`. Use it to run a second copy beside the first, and pass the same value to `cdk destroy`. |
+| `bootstrap_qualifier` | The qualifier of a customized `cdk bootstrap --qualifier <value>`. Without it the stacks use the default qualifier `hnb659fds`. |
+
 ## Tear down
 
 ```bash
@@ -109,6 +118,8 @@ cdk destroy TactusDurableLongRunning
 ```
 
 This removes the functions, the endpoint, the token secret and the log groups. It does not delete your OpenAI secret.
+
+If an execution is still running or waiting when you destroy, CloudFormation can fail deleting the function version ("Exceeded attempts to wait") and leave the stack in `DELETE_FAILED`. Stop every running execution first with `aws lambda stop-durable-execution --durable-execution-arn <arn>`. If the stack is already stuck, stop the executions, then run `cdk destroy` again; if it still fails, delete the stack from the CloudFormation console and choose to retain the function resource, then delete the function by hand.
 
 ## Run the tests
 
@@ -124,7 +135,7 @@ The tests synthesize both stacks and check the templates (durable configuration,
 
 Verified on real AWS (account deployed with `cdk deploy`, region us-east-2, 9 December 2026):
 
-- `cdk bootstrap`, `cdk deploy` and the container image build (Python 3.13 base, `tactus[aws-durable]` installed from the `feature/durable-lambda-track-a` branch). The stack deploys in about 75 seconds after the image is pushed.
+- `cdk bootstrap`, `cdk deploy` and the container image build (Python 3.13 base, `tactus[aws-durable]` installed from the `claude/project-thread-wsl36j` branch). The stack deploys in about 75 seconds after the image is pushed.
 - The Lambda container runtime accepts the module-level `handler` of `tactus.adapters.aws_durable.lambda_handler`, and the durable decorator works inside the image.
 - Invoking `$FUNCTION_NAME:live` asynchronously starts a durable execution, and `list-durable-executions-by-function` shows it (with the bare function name, not the alias).
 - The approval pause: the execution saves a callback, writes the `Durable approval requested: callback_id=...` line to CloudWatch in JSON log format, and stops. Its history shows `CallbackStarted` and then no invocation until the answer arrives.
@@ -191,14 +202,16 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 cdk bootstrap
 cdk deploy TactusEventDrivenDesk \
-  -c tactus_requirement="tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@claude/track-b-b7"
+  -c tactus_requirement="tactus[aws-durable] @ git+https://github.com/AnthusAI/Tactus@claude/project-thread-wsl36j" \
+  -c openai_secret_id=<name of your Secrets Manager secret holding the OpenAI key>
 ```
 
 Context options (`-c name=value`):
 
 | Option | Meaning |
 | --- | --- |
-| `tactus_requirement` | The pip requirement installed into the image. Default `tactus[aws-durable]`, which works only once a Tactus release contains the reactive adapter. Until then point it at the source branch as shown. |
+| `tactus_requirement` | The pip requirement installed into the image. Default `tactus[aws-durable]`, which works only once a Tactus release contains the reactive adapter. Until then point it at a source branch as shown; `claude/project-thread-wsl36j` carries the durable, reactive and short-run code together. |
+| `openai_secret_id` | Name of a Secrets Manager secret whose plain-text value is the OpenAI API key. The stack reads it at deploy time and puts it into the reactive function's `OPENAI_API_KEY`. Without it, the function has no model key. |
 | `fifo_inbound_queue` | `true` makes the inbound queue FIFO, with content-based deduplication, when you need strict ordering. Senders must then set a message group id. The forwarder stops a FIFO batch at the first failure so order is kept. Default `false`. |
 | `fifo_outbound_queue` | `true` makes the outbound queue FIFO. The adapter sets the message id as the deduplication id and the channel as the group id. Default `false`. |
 | `heartbeat_enabled` | `false` creates the heartbeat rule disabled. Do this to watch the `mail_feed_went_quiet` silence rule fire after 15 minutes. Default `true`. |

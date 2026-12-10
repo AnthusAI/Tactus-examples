@@ -9,6 +9,7 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_lambda_event_sources as lambda_event_sources
 from aws_cdk import aws_logs as logs
+from aws_cdk import aws_secretsmanager as secretsmanager
 from aws_cdk import aws_sqs as sqs
 from constructs import Construct
 
@@ -103,6 +104,21 @@ class EventDrivenDeskStack(Stack):
             "build_args": {"TACTUS_REQUIREMENT": tactus_requirement},
         }
 
+        reactive_function_environment = {
+            "TACTUS_PROCEDURE_PATH": "reactive_refund_desk.tac",
+            "TACTUS_REACTIVE_TABLE_NAME": self.inbox_table.table_name,
+            "TACTUS_REACTIVE_INBOX_ID": INBOX_IDENTIFIER,
+            "TACTUS_REACTIVE_OUTBOUND_QUEUE_URL": self.outbound_queue.queue_url,
+            "TACTUS_REACTIVE_OUTBOUND_QUEUE_FIFO": "true" if outbound_queue_is_fifo else "false",
+        }
+        openai_secret_id = self.node.try_get_context("openai_secret_id")
+        if openai_secret_id:
+            reactive_function_environment["OPENAI_API_KEY"] = (
+                secretsmanager.Secret.from_secret_name_v2(
+                    self, "OpenAiApiKeySecret", openai_secret_id
+                ).secret_value.unsafe_unwrap()
+            )
+
         self.reactive_function = lambda_.DockerImageFunction(
             self,
             "ReactiveProcedureFunction",
@@ -118,13 +134,7 @@ class EventDrivenDeskStack(Stack):
                 execution_timeout=DURABLE_EXECUTION_TIMEOUT,
                 retention_period=DURABLE_EXECUTION_RETENTION,
             ),
-            environment={
-                "TACTUS_PROCEDURE_PATH": "reactive_refund_desk.tac",
-                "TACTUS_REACTIVE_TABLE_NAME": self.inbox_table.table_name,
-                "TACTUS_REACTIVE_INBOX_ID": INBOX_IDENTIFIER,
-                "TACTUS_REACTIVE_OUTBOUND_QUEUE_URL": self.outbound_queue.queue_url,
-                "TACTUS_REACTIVE_OUTBOUND_QUEUE_FIFO": "true" if outbound_queue_is_fifo else "false",
-            },
+            environment=reactive_function_environment,
             logging_format=lambda_.LoggingFormat.JSON,
             application_log_level_v2=lambda_.ApplicationLogLevel.INFO,
             log_group=self.build_log_group("ReactiveProcedureLogGroup"),

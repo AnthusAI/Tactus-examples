@@ -307,3 +307,22 @@ def test_image_build_context_contains_only_the_procedure_and_forwarder_sources(t
         "deploy/aws-cdk/event_forwarder/event_mapping.py",
         "deploy/aws-cdk/short_run_function/Dockerfile",
     ]
+
+
+def test_openai_secret_context_puts_the_key_into_the_reactive_function_environment_only():
+    template_with_secret = synthesize_template({"openai_secret_id": "acc-dogfood/openai"})
+    functions = template_with_secret.find_resources("AWS::Lambda::Function")
+    reactive_environments = [
+        function["Properties"]["Environment"]["Variables"]
+        for function in functions.values()
+        if "TACTUS_PROCEDURE_PATH" in function["Properties"].get("Environment", {}).get("Variables", {})
+    ]
+    assert len(reactive_environments) == 1
+    assert "OPENAI_API_KEY" in reactive_environments[0]
+
+
+def test_reactive_function_has_no_openai_key_without_the_secret_context(template):
+    functions = template.find_resources("AWS::Lambda::Function")
+    for function in functions.values():
+        variables = function["Properties"].get("Environment", {}).get("Variables", {})
+        assert "OPENAI_API_KEY" not in variables
