@@ -340,6 +340,8 @@ Stack outputs: `FunctionName`, `SessionTableName`, `SessionIdentifier` (`support
 
 ### Prerequisites
 
+Pin Tactus to a commit when you install from a branch, for example `-c tactus_requirement="tactus[aws] @ git+https://github.com/AnthusAI/Tactus@<commit sha>"`. Docker caches the `pip install` layer by the requirement text, so a branch name that has not changed reuses the old build even after the branch moved. Run only one `cdk deploy` per account at a time on one machine, because parallel deploys share one Docker registry login and can break each other's image pushes.
+
 Docker must be running, because CDK builds the container image. The CDK CLI must be at least as new as the `aws-cdk-lib` in `requirements.txt`: an old CLI stops with "Cloud assembly schema version mismatch", and `npx aws-cdk@2 ...` always works. The account and region must be bootstrapped (`cdk bootstrap`). The first deploy takes about ten minutes, mostly building and pushing the image; CloudFormation itself takes about 90 seconds.
 
 ### Deploy

@@ -152,4 +152,6 @@ class ShortRunDeskStack(Stack):
         CfnOutput(self, "SessionIdentifier", value=SESSION_IDENTIFIER)
         CfnOutput(self, "EventQueueUrl", value=self.event_queue.queue_url)
         CfnOutput(self, "DeadLetterQueueUrl", value=self.dead_letter_queue.queue_url)
+        self.tick_schedule.node.add_dependency(self.short_run_function.log_group)
+
         CfnOutput(self, "FunctionLogGroupName", value=self.short_run_function.log_group.log_group_name)

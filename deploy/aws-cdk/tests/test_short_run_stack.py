@@ -105,3 +105,9 @@ def test_the_model_key_is_read_from_the_secret_at_run_time_and_never_placed_in_t
     assert variables["TACTUS_MODEL_KEY_SECRET_ID"] == "acc-dogfood/openai"
     assert "OPENAI_API_KEY" not in variables
     assert "secretsmanager:GetSecretValue" in json.dumps(secret_template.to_json())
+
+
+def test_the_tick_schedule_is_deleted_before_the_function_log_group(template):
+    schedule = list(template.find_resources("AWS::Scheduler::Schedule").values())[0]
+    log_group_logical_ids = list(template.find_resources("AWS::Logs::LogGroup").keys())
+    assert set(schedule["DependsOn"]) & set(log_group_logical_ids)
