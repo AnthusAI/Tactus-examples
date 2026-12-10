@@ -69,7 +69,7 @@ while IFS= read -r file; do
     echo "❌ FAILED: $file"
   fi
   echo ""
-done < <(find . -name "*.tac" -not -path "*/.*" | sort)
+done < <(find . -name "*.tac" -not -path "*/.*" -not -path "*/cdk.out/*" | sort)
 
 echo "================================"
 echo "Results: $PASSED passed, $FAILED failed"
