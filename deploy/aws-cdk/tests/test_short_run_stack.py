@@ -111,3 +111,14 @@ def test_the_tick_schedule_is_deleted_before_the_function_log_group(template):
     schedule = list(template.find_resources("AWS::Scheduler::Schedule").values())[0]
     log_group_logical_ids = list(template.find_resources("AWS::Logs::LogGroup").keys())
     assert set(schedule["DependsOn"]) & set(log_group_logical_ids)
+
+
+def test_the_queue_feeds_the_live_alias_of_a_published_version_not_latest(template):
+    aliases = template.find_resources("AWS::Lambda::Alias")
+    assert [alias["Properties"]["Name"] for alias in aliases.values()] == ["live"]
+    alias_logical_id = next(iter(aliases))
+    mappings = list(template.find_resources("AWS::Lambda::EventSourceMapping").values())
+    assert len(mappings) == 1
+    function_name = json.dumps(mappings[0]["Properties"]["FunctionName"])
+    assert alias_logical_id in function_name and ":live" in function_name
+    assert len(template.find_resources("AWS::Lambda::Version")) == 1
