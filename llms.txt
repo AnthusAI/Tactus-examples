@@ -10,6 +10,7 @@ Primary canonical references live in the main Tactus repo:
 - docs/model-primitive.md
 - docs/agent-primitive.md
 - docs/model-training-walkthrough.md
+- docs/DECISIONS.md
 
 ================================================================================
 MODEL PRIMITIVE
@@ -43,3 +44,47 @@ Agents are stateful multi-turn runtimes (LLM + tools).
 
 In CI, mock agents with `Mocks { agent_name = { tool_calls = [...], message = ... } }`.
 
+================================================================================
+DECISION PRIMITIVE
+================================================================================
+
+A Decision asks closed questions about evidence and returns calibrated answers.
+It does not write text. Examples: 10-decisions/. Requires a Tactus release that
+includes `Decision` (not in 0.56.0).
+
+Canonical block and call pattern:
+
+  triage = Decision {
+      provider = "typesafe",          -- or "openai" with model = "gpt-6-luna"
+      model = "jev-1.14.0",
+      questions = {
+          wants_refund = question.yes_no { "The customer is asking for a refund.", yes_above = 0.7, no_below = 0.3 },
+          queue = question.choice { "Which queue should handle this message?", options = { "billing", "technical", "sales" } },
+          urgency = question.score { "How urgent is this message?", levels = { "low", "medium", "high" } },
+      }
+  }
+
+  local answers = triage(input.message)
+  answers.wants_refund.probability   -- 0 to 1
+  answers.wants_refund.verdict       -- "yes", "no" or "unsure" (only with a threshold)
+  answers.queue.choice               -- an option name
+  answers.urgency.level              -- a level name
+  triage.last_call().model           -- the version that answered; "mock" under a mock
+
+Rules:
+- Question types are yes_no, choice and score. question.box and images are not available.
+- Thresholds: yes_above / no_below on yes_no; unsure_below on choice and score.
+- Evidence is a string, a table of named parts, or a list of {role, content} messages.
+- Add run-time questions with a second value: decision(evidence, { questions = { ... } }).
+- Keys: TYPESAFE_API_KEY (provider "typesafe"), OPENAI_API_KEY (provider "openai").
+
+Testing:
+- CI-safe: `Mocks { triage = { returns = { wants_refund = 0.93, queue = "billing", urgency = "high" } } }`
+  + `tactus test file.tac --mock`. A mock must answer every question the call asks.
+- Spec steps: `Given the decision "triage" answers "queue" with "technical"`,
+  `Then the decision "triage" should be asked exactly 1 time`,
+  `Then the answer "wants_refund" of decision "triage" should be "unsure"`.
+- `tactus run` uses a declared mock unless `--real <decision name>` or `--real-all` is passed.
+
+Policy: each Decision is a policy action named after it; a rule can require an answer, e.g.
+  formerly within 5m Tactus::Action::"reply_check"::response{ output.safe_to_send.verdict: "yes" }

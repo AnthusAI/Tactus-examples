@@ -115,6 +115,9 @@ Reactive agents built from short runs: each event starts one ordinary run, and r
 ### [09-reactive-procedures](09-reactive-procedures/)
 Reactive procedures: the always-on option, a procedure that declares the events, timers and silences it waits for, answers through a paced, policy-checked outbox, and can run unchanged as a long-lived AWS Lambda durable function.
 
+### [10-decisions](10-decisions/)
+Decision models: a `Decision` block asks closed questions about a message or record and gets back calibrated answers, a probability for a yes or no, one of your options, or a level on your scale. Thresholds make "unsure" its own branch that can go to a person, a policy rule can refuse an action unless a decision passed first, and a decision can decide whether an agent runs at all. Needs a Tactus release that includes `Decision`, which is not in 0.56.0.
+
 ## For Tactus-web Integration
 
 This repository is designed to be ingested by the Tactus-web build process. See [README-INGESTION.md](README-INGESTION.md) for details on the ingestion pipeline and frontmatter requirements.
@@ -135,6 +138,7 @@ When adding examples:
   - scikit-learn trainer + Hugging Face datasets: `pip install tactus[ml]`
   - Hugging Face Transformers trainer: `pip install tactus[hf]`
 - API keys (for running examples against real APIs): Set `OPENAI_API_KEY` environment variable
+- The [10-decisions](10-decisions/) chapter needs a Tactus release that includes `Decision`; it is on the Tactus branch `claude/project-thread-9jia04` and not yet released. Its real runs need `TYPESAFE_API_KEY` or `OPENAI_API_KEY`
 
 ## Links
 
