@@ -53,7 +53,7 @@ Risks the threat model lists as not fully closed include: the container is not h
 | From someone you do not know | Docker sandbox, `sandbox.network: none`, an operator policy, and no sidecar `.tac.yml` from the same source |
 | Run for many users | A per-invocation host with storage scoped per user, plus an operator policy |
 
-The [07-policy](07-policy/README.md) chapter shows how to write the rules that hold no matter what the agent says.
+The [07-policy](07-policy/README.md) chapter shows how to write the rules that hold no matter what the agent says. The [10-decisions](10-decisions/README.md) chapter shows a rule that lets an action run only after a decision model's check passed; it needs a Tactus release that includes `Decision`, which is later than 0.56.0.
 
 ## When Tactus might not be the right tool
 
