@@ -132,7 +132,8 @@ These context options apply to every stack in this app:
 
 | Option | Meaning |
 | --- | --- |
-| `stack_name_suffix` | Appended to every stack name (there is no prefix option; the suffix is also how you tell copies apart), so `-c stack_name_suffix=Test1` deploys `TactusShortRunDeskTest1`. Use it to run a second copy beside the first, and pass the same value to `cdk destroy`. |
+| `stack_name_prefix` | Put in front of every stack name so the resources are easy to recognize in the console and the bill: `-c stack_name_prefix=acc-dogfood-` deploys `acc-dogfood-TactusShortRunDesk`. It must start with a letter and contain only letters, digits and hyphens, and the longest resulting stack name (prefix, `TactusDurableLongRunning`, suffix) must be at most 128 characters; synthesis fails with a message naming the option otherwise. It combines with `stack_name_suffix`. The `stacks` option still takes the unprefixed names. Pass the same value to `cdk deploy` and `cdk destroy`, and name the stack with its prefix there (`cdk deploy acc-dogfood-TactusShortRunDesk`). |
+| `stack_name_suffix` | Appended to every stack name, so `-c stack_name_suffix=Test1` deploys `TactusShortRunDeskTest1`. Use it to run a second copy beside the first, and pass the same value to `cdk destroy`. Prefix and suffix do the same job; the prefix groups stacks by owner or purpose, the suffix numbers copies. |
 | `bootstrap_qualifier` | The qualifier of a customized `cdk bootstrap --qualifier <value>`. Without it the stacks use the default qualifier `hnb659fds`. When you delete a bootstrap you made for testing, remember that deleting its toolkit stack leaves the staging S3 bucket behind: empty and delete that bucket by hand. |
 | `stacks` | A comma-separated list of the stacks to create, from `TactusDurableLongRunning`, `TactusEventDrivenDesk` and `TactusShortRunDesk`. Default `all`. Pass it as `-c stacks=TactusShortRunDesk` so that synthesizing and deploying touches only that stack's image instead of all three. |
 | `operator_policy_file` | Path to a Dogwood operator policy file on your machine. It is baked into the image as `/var/task/operator_policy.dw` and the function gets `TACTUS_OPERATOR_POLICY_PATH` pointing at it, so the operator layer is enforced in addition to the procedure's own policy. It needs Tactus 0.55.0 or newer, whose Lambda handlers read that variable. |
@@ -398,7 +399,7 @@ pip install -r requirements.txt
 cdk deploy TactusShortRunDesk -c openai_secret_id=tactus/openai-api-key
 ```
 
-The function reads the secret itself when a cold start begins (`TACTUS_MODEL_KEY_SECRET_ID`), so the key never appears in the function configuration or the CloudFormation template. Context values: `openai_secret_id` as above, `stack_name_suffix` and `bootstrap_qualifier` (see [Running several copies](#options-for-every-stack)), `tactus_requirement` (a pip requirement for Tactus, default `tactus[aws]`; use `git+https://...` to test an unreleased branch), and `ticks_enabled` (`false` to stop the schedule).
+The function reads the secret itself when a cold start begins (`TACTUS_MODEL_KEY_SECRET_ID`), so the key never appears in the function configuration or the CloudFormation template. Context values: `openai_secret_id` as above, `stack_name_prefix`, `stack_name_suffix` and `bootstrap_qualifier` (see [Running several copies](#options-for-every-stack)), `tactus_requirement` (a pip requirement for Tactus, default `tactus[aws]`; use `git+https://...` to test an unreleased branch), and `ticks_enabled` (`false` to stop the schedule).
 
 ### Send events
 
