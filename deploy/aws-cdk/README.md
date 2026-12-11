@@ -332,7 +332,7 @@ tactus durable status --table <InboxTableName> --inbox-id refund-desk
 tactus durable stop --table <InboxTableName> --inbox-id refund-desk
 ```
 
-Do not set the flag with `DynamoDbReactiveStore.request_stop()` alone: that writes the flag but does not wake an idle execution, so nothing happens until the next event. `tactus durable outbox` lists what the desk sent (`--denied` shows only messages a policy denied). The stop flag stays in the table. Before starting a new execution on the same inbox, run `tactus durable clear-stop --table <InboxTableName> --inbox-id refund-desk`, and start it with a new `--durable-execution-name`: starting again with the name of a finished execution returns 202 and the old finished execution, so nothing new runs. If you tear the stack down while the execution is still running, stop it first with `aws lambda stop-durable-execution --durable-execution-arn <arn>`: on real AWS, `cdk destroy` otherwise fails deleting the function version ("Exceeded attempts to wait") and leaves the stack in `DELETE_FAILED`. Then:
+Do not set the flag with `DynamoDbReactiveStore.request_stop()` alone: that writes the flag but does not wake an idle execution, so nothing happens until the next event. `tactus durable outbox` lists what the desk sent (`--denied` shows only messages a policy denied). The stop flag stays in the table. Before starting a new execution on the same inbox, run `tactus durable clear-stop --table <InboxTableName> --inbox-id refund-desk`, and start it with a new `--durable-execution-name`. The new execution counts what earlier executions on the inbox did, so a restart does not reset the three-messages-a-day limit (with a Tactus release after 0.55.0; 0.55.0 starts each execution's policy history empty): starting again with the name of a finished execution returns 202 and the old finished execution, so nothing new runs. If you tear the stack down while the execution is still running, stop it first with `aws lambda stop-durable-execution --durable-execution-arn <arn>`: on real AWS, `cdk destroy` otherwise fails deleting the function version ("Exceeded attempts to wait") and leaves the stack in `DELETE_FAILED`. Then:
 
 ```bash
 cdk destroy TactusEventDrivenDesk
@@ -375,7 +375,9 @@ Not verified against real AWS:
 | DynamoDB table | The session: `State`, the agent's saved conversation, and the policy history. |
 | EventBridge Scheduler schedule | Puts a tick on the queue every minute: `{"session_id": "support-desk", "input": {"kind": "tick"}, "scheduled_time": "<time>"}`. The queue has content-based deduplication on (a Scheduler target cannot set a deduplication id), so each tick body carries its own scheduled time to stay unique. |
 
-Stack outputs: `FunctionName`, `SessionTableName`, `SessionIdentifier` (`support-desk`), `EventQueueUrl`, `DeadLetterQueueUrl`, `FunctionLogGroupName`.
+Stack outputs: `FunctionName`, `FunctionAliasArn`, `SessionTableName`, `SessionIdentifier` (`support-desk`), `EventQueueUrl`, `DeadLetterQueueUrl`, `FunctionLogGroupName`.
+
+The queue feeds the function's `live` alias, which points at a published version, not at `$LATEST`. A deploy updates the function's code and its settings in two separate calls; a run that started between them could get the new settings with the old image (in testing, an operator policy path the old image did not have) and fail. A version holds code and settings together, and the alias moves to the new version in one step. A message whose run fails is retried after 30 seconds (`TACTUS_RETRY_DELAY_SECONDS`) instead of after the queue's six-minute visibility timeout, so one failure does not hold the session for six minutes. The 30-second retry needs a Tactus release after 0.55.0.
 
 ### Prerequisites
 

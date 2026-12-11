@@ -114,7 +114,18 @@ class ShortRunDeskStack(Stack):
             secretsmanager.Secret.from_secret_name_v2(
                 self, "OpenAiApiKeySecret", openai_secret_id
             ).grant_read(self.short_run_function)
-        self.short_run_function.add_event_source(
+        # The queue feeds a published version through the "live" alias, not $LATEST. A
+        # redeploy updates the function's code and its configuration in two separate calls;
+        # between them, an instance of $LATEST can start with the new settings and the old
+        # image (for example an operator policy path the old image does not have). A version
+        # is an unchanging snapshot of both, and the alias moves to the new one in one step.
+        self.function_alias = lambda_.Alias(
+            self,
+            "ShortRunFunctionAlias",
+            alias_name="live",
+            version=self.short_run_function.current_version,
+        )
+        self.function_alias.add_event_source(
             lambda_event_sources.SqsEventSource(
                 self.event_queue, batch_size=1, report_batch_item_failures=True
             )
@@ -148,6 +159,7 @@ class ShortRunDeskStack(Stack):
         )
 
         CfnOutput(self, "FunctionName", value=self.short_run_function.function_name)
+        CfnOutput(self, "FunctionAliasArn", value=self.function_alias.function_arn)
         CfnOutput(self, "SessionTableName", value=self.session_table.table_name)
         CfnOutput(self, "SessionIdentifier", value=SESSION_IDENTIFIER)
         CfnOutput(self, "EventQueueUrl", value=self.event_queue.queue_url)
