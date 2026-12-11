@@ -18,7 +18,7 @@ from shared_options import operator_policy_build_argument, operator_policy_envir
 DEPLOY_DIRECTORY = Path(__file__).resolve().parent.parent
 REPOSITORY_ROOT_DIRECTORY = DEPLOY_DIRECTORY.parent.parent
 IMAGE_DOCKERFILE_PATH = "deploy/aws-cdk/short_run_function/Dockerfile"
-DEFAULT_TACTUS_REQUIREMENT = "tactus[aws]"
+DEFAULT_TACTUS_REQUIREMENT = "tactus[aws]>=0.55.0"
 SESSION_IDENTIFIER = "support-desk"
 FUNCTION_TIMEOUT = Duration.minutes(5)
 QUEUE_VISIBILITY_TIMEOUT = Duration.minutes(6)
