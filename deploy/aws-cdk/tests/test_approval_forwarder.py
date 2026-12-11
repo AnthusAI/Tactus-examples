@@ -6,19 +6,31 @@ import approval_forwarder
 import pytest
 from botocore.exceptions import ClientError
 
-EXPECTED_TOKEN = "expected-secret-token"
+EXPECTED_TOKEN = "valid-access-token"
 
 
 @pytest.fixture
 def stubbed_clients(monkeypatch):
-    monkeypatch.setenv("APPROVAL_TOKEN_SECRET_ARN", "arn:aws:secretsmanager:us-east-1:1:secret:t")
-    monkeypatch.setattr(approval_forwarder, "cached_approval_token", None)
+    monkeypatch.setenv("COGNITO_REGION", "us-east-2")
+    monkeypatch.setenv("COGNITO_CLIENT_ID", "client-1")
     stubbed_lambda_client = MagicMock()
-    stubbed_secrets_client = MagicMock()
-    stubbed_secrets_client.get_secret_value.return_value = {"SecretString": EXPECTED_TOKEN}
+    stubbed_cognito_client = MagicMock()
+
+    def get_user(AccessToken):
+        if AccessToken != EXPECTED_TOKEN:
+            raise ClientError({"Error": {"Code": "NotAuthorizedException"}}, "GetUser")
+        return {
+            "Username": "ryan",
+            "UserAttributes": [
+                {"Name": "sub", "Value": "sub-1"},
+                {"Name": "email", "Value": "ryan@example.test"},
+            ],
+        }
+
+    stubbed_cognito_client.get_user.side_effect = get_user
     monkeypatch.setattr(approval_forwarder, "create_lambda_client", lambda: stubbed_lambda_client)
-    monkeypatch.setattr(approval_forwarder, "create_secrets_client", lambda: stubbed_secrets_client)
-    return stubbed_lambda_client, stubbed_secrets_client
+    monkeypatch.setattr(approval_forwarder, "create_cognito_client", lambda: stubbed_cognito_client)
+    return stubbed_lambda_client, stubbed_cognito_client
 
 
 def build_event(
@@ -90,13 +102,19 @@ def test_authorization_header_name_is_case_insensitive(stubbed_clients):
     assert approval_forwarder.handler(event, None)["statusCode"] == 200
 
 
-def test_token_is_read_from_secrets_manager_once(stubbed_clients):
-    _, stubbed_secrets_client = stubbed_clients
+def test_the_token_is_checked_by_cognito_on_every_request(stubbed_clients):
+    _, stubbed_cognito_client = stubbed_clients
 
     approval_forwarder.handler(build_event(), None)
     approval_forwarder.handler(build_event(), None)
 
-    stubbed_secrets_client.get_secret_value.assert_called_once()
+    assert stubbed_cognito_client.get_user.call_count == 2
+
+
+def test_get_config_gives_the_page_its_sign_in_settings_without_a_token(stubbed_clients):
+    response = approval_forwarder.handler(build_get_event("/config", token=None), None)
+
+    assert json.loads(response["body"]) == {"region": "us-east-2", "client_id": "client-1"}
 
 
 def test_wrong_method_and_wrong_path_are_rejected(stubbed_clients):
@@ -153,3 +171,109 @@ def test_lambda_errors_map_to_http_statuses(stubbed_clients, error_code, expecte
 
     assert response["statusCode"] == expected_status
     assert json.loads(response["body"]) == {"error": error_code}
+
+
+class FakeApprovalTable:
+    def __init__(self, items=None):
+        self.items = items or []
+        self.updates = []
+
+    def scan(self, **_arguments):
+        return {"Items": self.items}
+
+    def update_item(self, **arguments):
+        self.updates.append(arguments)
+
+
+def build_get_event(raw_path, token=EXPECTED_TOKEN):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return {
+        "rawPath": raw_path,
+        "requestContext": {"http": {"method": "GET"}},
+        "headers": headers,
+    }
+
+
+def test_get_root_serves_the_approvals_page_without_a_token(stubbed_clients):
+    response = approval_forwarder.handler(build_get_event("/", token=None), None)
+    assert response["statusCode"] == 200
+    assert response["headers"]["content-type"].startswith("text/html")
+    assert "Tactus approvals" in response["body"]
+
+
+def test_get_requests_needs_the_token(stubbed_clients):
+    response = approval_forwarder.handler(build_get_event("/requests", token="wrong"), None)
+    assert response["statusCode"] == 401
+
+
+def test_get_requests_lists_newest_first(stubbed_clients, monkeypatch):
+    table = FakeApprovalTable(
+        [
+            {"callback_id": "old", "status": "pending", "created_at": 1, "notice_json": "{}"},
+            {
+                "callback_id": "new",
+                "status": "answered",
+                "created_at": 2,
+                "notice_json": '{"request_type": "approval"}',
+                "answer_json": '{"approved": true}',
+                "answered_at": 5,
+                "answered_by": {"username": "ryan"},
+            },
+        ]
+    )
+    monkeypatch.setattr(approval_forwarder, "load_approval_table", lambda: table)
+    response = approval_forwarder.handler(build_get_event("/requests"), None)
+    body = json.loads(response["body"])
+    assert [request["callback_id"] for request in body["requests"]] == ["new", "old"]
+    assert body["requests"][0]["answer"] == {"approved": True}
+    assert body["requests"][0]["notice"]["request_type"] == "approval"
+    assert body["requests"][0]["answered_by"] == {"username": "ryan"}
+    assert body["requests"][0]["answered_at"] == 5
+
+
+def test_a_successful_answer_marks_the_request_answered(stubbed_clients, monkeypatch):
+    table = FakeApprovalTable()
+    monkeypatch.setattr(approval_forwarder, "load_approval_table", lambda: table)
+    response = approval_forwarder.handler(build_event(callback_identifier="abc123"), None)
+    assert response["statusCode"] == 200
+    assert table.updates[0]["Key"] == {"callback_id": "abc123"}
+    assert table.updates[0]["ExpressionAttributeValues"][":by"] == {
+        "username": "ryan",
+        "sub": "sub-1",
+        "email": "ryan@example.test",
+    }
+    assert json.loads(table.updates[0]["ExpressionAttributeValues"][":answer"]) == {
+        "approved": True
+    }
+
+
+def test_a_rejected_callback_is_not_marked_answered(stubbed_clients, monkeypatch):
+    stubbed_lambda_client, _ = stubbed_clients
+    stubbed_lambda_client.send_durable_execution_callback_success.side_effect = ClientError(
+        {"Error": {"Code": "CallbackTimeoutException"}}, "SendDurableExecutionCallbackSuccess"
+    )
+    table = FakeApprovalTable()
+    monkeypatch.setattr(approval_forwarder, "load_approval_table", lambda: table)
+    response = approval_forwarder.handler(build_event(), None)
+    assert response["statusCode"] == 410
+    assert table.updates == []
+
+
+def test_page_treats_the_request_type_tactus_sends_for_human_approve_as_an_approval():
+    # Tactus sends request_type "approval" for Human.approve. The page once matched only "approve",
+    # so real approvals showed a raw JSON box instead of Approve and Deny buttons.
+    page = approval_forwarder.PAGE_PATH.read_text(encoding="utf-8")
+    assert 'n.request_type === "approval" ? "approve"' in page
+
+
+def test_a_percent_encoded_callback_id_from_the_page_is_decoded_before_it_is_forwarded(stubbed_clients):
+    # Real callback ids are base64 and contain "/", "+" and "=". The page sends them through
+    # encodeURIComponent, so the function URL receives "%2F" and "%3D".
+    stubbed_lambda_client, _ = stubbed_clients
+
+    response = approval_forwarder.handler(build_event(raw_path="/callbacks/ab%2Fc%2Bd%3D%3D"), None)
+
+    assert response["statusCode"] == 200
+    stubbed_lambda_client.send_durable_execution_callback_success.assert_called_once_with(
+        CallbackId="ab/c+d==", Result=b'{"approved": true}'
+    )
