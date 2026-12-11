@@ -1,0 +1,22 @@
+@id("baseline")
+permit (principal, action, resource);
+
+@id("per_refund_cap")
+forbid (principal, action == Tactus::Action::"refund", resource)
+unless {
+    context.input.amount_in_cents > 0 &&
+    context.input.amount_in_cents <= 10000
+};
+
+@id("whole_order_cap")
+forbid (principal, action == Tactus::Action::"refund", resource)
+when temporal {
+    20000 <= sum refunded_so_far for (refunded_so_far: Long), (t: Timepoint). where (
+        formerly within 24h (
+            Tactus::Action::"refund"::response{
+                input.order_id: context.input.order_id,
+                input.amount_in_cents: refunded_so_far
+            } && tp(t)
+        )
+    )
+};

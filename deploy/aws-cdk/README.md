@@ -84,7 +84,7 @@ Nobody can sign up on their own. Create each approver, who gets a temporary pass
 POOL_ID=$(aws cloudformation describe-stacks --stack-name TactusDurableLongRunning \
   --query "Stacks[0].Outputs[?OutputKey=='ApproverUserPoolId'].OutputValue" --output text)
 aws cognito-idp admin-create-user --user-pool-id "$POOL_ID" --username ryan \
-  --user-attributes Name=email,Value=ryan@example.com Name=email_verified,value=true
+  --user-attributes Name=email,Value=ryan@example.com Name=email_verified,Value=true
 ```
 
 The page signs in directly against Cognito with the username and password (the app client allows `USER_PASSWORD_AUTH`), and sends the resulting access token as the bearer token. The forwarder asks Cognito who the token belongs to on every request, so expired, revoked and other-pool tokens are refused (`401`). Every signed-in approver can answer every request. Per-request authorization and a two-approver rule are not built yet.
@@ -126,13 +126,161 @@ After approval the function waits out `cooling_off_until` (default 2030-01-01, s
 
 A paused durable execution is pinned to the function version that started it. If you redeploy a tighter policy while an execution waits for approval, it resumes on the OLD version, with the old policy: in testing, a refund of 900 went through on a resumed run that the new cap denies. Before you tighten a policy, stop or finish the in-flight executions (`aws lambda stop-durable-execution --durable-execution-arn <arn>`), then deploy. A redeploy while an execution is paused also blocks CloudFormation from cleaning up the old function version until that execution ends: one deploy took 508 seconds for this reason.
 
+## Walkthrough: a durable stack under an operator policy
+
+Imagine you run a refund procedure for other people's customers and you, the operator, want a limit that the procedure's author cannot edit away: no order may receive more than about 200.00 in refunds in a day, however many separate refunds it takes. This walkthrough deploys the durable stack with that limit, watches it deny a refund, and shows the one trap: a paused run keeps the old limit after you tighten it.
+
+It uses [`07-policy/07-refunds-across-an-approval.tac`](../../07-policy/07-refunds-across-an-approval.tac) (see the [policy chapter](../../07-policy/README.md)), which refunds an order twice, asks a person to approve a third refund, and pauses. It calls no model, so it needs no OpenAI key. The outputs shown below come from a real run on 11 December 2026 (us-east-2).
+
+### 1. The policy file
+
+The operator's file is [`07-policy/policies/whole-order-refund-cap.dw`](../../07-policy/policies/whole-order-refund-cap.dw). It caps each refund at 100.00 and refuses a further refund on an order once 200.00 or more has been refunded on it in the last 24 hours:
+
+```
+@id("baseline")
+permit (principal, action, resource);
+
+@id("per_refund_cap")
+forbid (principal, action == Tactus::Action::"refund", resource)
+unless {
+    context.input.amount_in_cents > 0 &&
+    context.input.amount_in_cents <= 10000
+};
+
+@id("whole_order_cap")
+forbid (principal, action == Tactus::Action::"refund", resource)
+when temporal {
+    20000 <= sum refunded_so_far for (refunded_so_far: Long), (t: Timepoint). where (
+        formerly within 24h (
+            Tactus::Action::"refund"::response{
+                input.order_id: context.input.order_id,
+                input.amount_in_cents: refunded_so_far
+            } && tp(t)
+        )
+    )
+};
+```
+
+The policy chapter explains the limits of this rule (a 24 hour window, and a total that can pass the cap by less than one refund). Check it before deploying, with no AWS involved:
+
+```bash
+tactus policy validate 07-policy/07-refunds-across-an-approval.tac --policy 07-policy/policies/whole-order-refund-cap.dw
+tactus test 07-policy/07-refunds-across-an-approval.tac --mock
+```
+
+### 2. Deploy the stack with the policy
+
+The stack bakes whatever is in `function/procedure.tac` into the image, so put the walkthrough's procedure there. This is a local change; restore the stock procedure afterwards with `git checkout function/procedure.tac`.
+
+```bash
+cd deploy/aws-cdk
+cp ../../07-policy/07-refunds-across-an-approval.tac function/procedure.tac
+cdk deploy TactusDurableLongRunning -c operator_policy_file=../../07-policy/policies/whole-order-refund-cap.dw
+```
+
+With `-c stack_name_prefix=acc-dogfood-` the stack is named `acc-dogfood-TactusDurableLongRunning`; use that name everywhere below.
+
+`operator_policy_file` is read when you synthesize, base64-encoded into a build argument, and written into the image as `/var/task/operator_policy.dw`; the function gets `TACTUS_OPERATOR_POLICY_PATH` pointing at it. The procedure cannot change it. Confirm the function has it:
+
+```bash
+FUNCTION_NAME=$(aws cloudformation describe-stacks --stack-name TactusDurableLongRunning \
+  --query "Stacks[0].Outputs[?OutputKey=='FunctionName'].OutputValue" --output text)
+aws lambda get-function-configuration --function-name "${FUNCTION_NAME}:live" \
+  --query "Environment.Variables.TACTUS_OPERATOR_POLICY_PATH"
+```
+
+Output: `"/var/task/operator_policy.dw"`
+
+### 3. Start a run and let it hit the cap
+
+Start a run for order `A100`:
+
+```bash
+aws lambda invoke --function-name "${FUNCTION_NAME}:live" --invocation-type Event \
+  --cli-binary-format raw-in-base64-out --payload '{"order_id": "A100"}' response.json
+LOG_GROUP=$(aws lambda get-function-configuration --function-name "$FUNCTION_NAME" \
+  --query LoggingConfig.LogGroup --output text)
+aws logs tail "$LOG_GROUP" --since 10m | grep -E "Durable approval requested|POLICY"
+```
+
+The run makes its two refunds (both permitted by `baseline`), then pauses at the person's approval, and the log shows the `callback_id` (the function's log group is a generated name, not `/aws/lambda/<function>`, which is why the command reads it from the function's configuration):
+
+```
+"message": "Durable approval requested: execution=arn:...:durable-execution/... callback_id=Ab9hZXjM... action_key=None type=approval message=Refund order A100 once more?", "logger": "tactus.adapters.aws_durable.approval_channel"
+```
+
+Approve it from the approvals page or with the `curl` command in [Approve](#approve). The third refund is then checked against the two made before the pause:
+
+```
+[POLICY] deny refund requested by procedure code (operator: whole_order_cap)
+```
+
+That line is what Tactus prints when the same procedure runs locally (`tactus run 07-policy/07-refunds-across-an-approval.tac --policy 07-policy/policies/whole-order-refund-cap.dw`). In CloudWatch it arrives as a JSON log record whose message contains the same text, with `"logger": "tactus.policy.layered_decision_point"`.
+
+### 4. What a denied call looks like
+
+The procedure turns the denial into an ordinary result instead of failing. The execution succeeds with:
+
+```
+{"approved": true, "refunds_made": 2, "last_refund_result": "Denied by policy (operator: whole_order_cap)"}
+```
+
+That is the result of the same procedure run locally. To read it from the execution on AWS (`<arn>` comes from `aws lambda list-durable-executions-by-function --function-name "$FUNCTION_NAME"`). Add `--output text` to get the JSON without escapes; the key order can differ between runs:
+
+```bash
+aws lambda get-durable-execution --durable-execution-arn <arn> --query Result --output text
+```
+
+A denied step is saved as a succeeded step with a `policy_denial` entry, not as a failed step, so a replay raises the same denial again. The execution history shows it:
+
+```bash
+aws lambda get-durable-execution-history --durable-execution-arn <arn> --include-execution-data \
+  | grep -E "policy_denial|whole_order_cap"
+```
+
+The match is the saved step result, for example `"policy_denial":{"t":"m","v":{"message":{"t":"s","v":"Denied by policy (operator: whole_order_cap)"},"action_name":{"t":"s","v":"refund"}}}`, next to the `deciding_rules_by_layer` entry that names operator rule `whole_order_cap` and author rule `baseline`.
+
+### 5. Verify the policy is the one you meant
+
+- The `[POLICY] deny` line names the layer and the rule id (`operator: whole_order_cap`). If it says `author:`, the procedure's own `Policy` block decided; if there is no line and the third refund ran, the cap was not loaded. Check `TACTUS_OPERATOR_POLICY_PATH` as in step 2. A path that names no file stops the function instead of running without the policy.
+- Start a second run on another order (`{"order_id": "B200"}`). It makes its own two refunds: the cap is per order.
+- Run `tactus policy explain 07-policy/07-refunds-across-an-approval.tac --policy 07-policy/policies/whole-order-refund-cap.dw` and read the rules back in English.
+
+### 6. The trap: a paused run keeps the old policy
+
+Deploy a looser copy of the policy that allows three refunds, start a run for order `C300`, and wait until it pauses at the approval. Then tighten the policy by redeploying with the shipped file:
+
+```bash
+sed 's/20000 <= sum/30000 <= sum/' ../../07-policy/policies/whole-order-refund-cap.dw > /tmp/loose-refund-cap.dw
+cdk deploy TactusDurableLongRunning -c operator_policy_file=/tmp/loose-refund-cap.dw
+aws lambda invoke --function-name "${FUNCTION_NAME}:live" --invocation-type Event \
+  --cli-binary-format raw-in-base64-out --payload '{"order_id": "C300"}' response.json
+cdk deploy TactusDurableLongRunning -c operator_policy_file=../../07-policy/policies/whole-order-refund-cap.dw
+```
+
+Approve the paused run. A fresh run on the new policy refuses its third refund. The paused run does not: it is pinned to the function version it started on, and that version holds the old policy file, so its third refund goes through and `refunds_made` is `3`. There is no error and no policy-changed message, because the check for a changed policy covers one function version, not a redeploy. Observed: the paused run for `C300` finished with `{"last_refund_result": "Refunded 10000 cents on order C300", "approved": true, "refunds_made": 3}`, while a fresh run for `D400` on the new version ended with `Denied by policy (operator: whole_order_cap)` and `refunds_made` 2.
+
+Before you tighten a policy, list the runs in flight and stop those that should not resume under the old rules:
+
+```bash
+tactus durable runs --function "$FUNCTION_NAME" --alias live
+tactus durable stop-runs --function "$FUNCTION_NAME" --older-than-alias
+```
+
+`runs` shows each running or paused execution, the version it will resume on, and whether that is the alias's current version. `stop-runs --older-than-alias` stops the others after asking. Stopping them also lets CloudFormation delete the old function version; otherwise the deploy waits in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` (see [Redeploying while executions are in flight](#redeploying-while-executions-are-in-flight)). With one run left paused on the old version, CloudFormation retried deleting the version three times over about 37 minutes, each attempt failing with `NotStabilized`, and then finished as `UPDATE_COMPLETE` with the old version left outside the stack. When the paused run finished during cleanup, cleanup completed about 2.5 minutes later.
+
+`runs` printed `"alias": "live", "current_version": "4"` and a run with `"status": "RUNNING", "version": "3", "on_current_version": false`, then: `1 run(s) will resume on an older version, under that version's policy, not the current one.` `stop-runs` asked `Stop these 1 execution(s)? [y/N]` and printed `Stopped <execution id>`.
+
+When you are done, run `git checkout function/procedure.tac` and `cdk destroy TactusDurableLongRunning`. Stop every durable execution first. If you created a bootstrap stack just for the test, its container repository must be emptied before the toolkit stack can be deleted, as well as its S3 bucket.
+
 ## Options for every stack
 
 These context options apply to every stack in this app:
 
 | Option | Meaning |
 | --- | --- |
-| `stack_name_suffix` | Appended to every stack name (there is no prefix option; the suffix is also how you tell copies apart), so `-c stack_name_suffix=Test1` deploys `TactusShortRunDeskTest1`. Use it to run a second copy beside the first, and pass the same value to `cdk destroy`. |
+| `stack_name_prefix` | Put in front of every stack name so the resources are easy to recognize in the console and the bill: `-c stack_name_prefix=acc-dogfood-` deploys `acc-dogfood-TactusShortRunDesk`. It must start with a letter and contain only letters, digits and hyphens, and the longest resulting stack name (prefix, `TactusDurableLongRunning`, suffix) must be at most 128 characters; synthesis fails with a message naming the option otherwise. It combines with `stack_name_suffix`. The `stacks` option still takes the unprefixed names. Pass the same value to `cdk deploy` and `cdk destroy`, and name the stack with its prefix there (`cdk deploy acc-dogfood-TactusShortRunDesk`). |
+| `stack_name_suffix` | Appended to every stack name, so `-c stack_name_suffix=Test1` deploys `TactusShortRunDeskTest1`. Use it to run a second copy beside the first, and pass the same value to `cdk destroy`. Prefix and suffix do the same job; the prefix groups stacks by owner or purpose, the suffix numbers copies. |
 | `bootstrap_qualifier` | The qualifier of a customized `cdk bootstrap --qualifier <value>`. Without it the stacks use the default qualifier `hnb659fds`. When you delete a bootstrap you made for testing, remember that deleting its toolkit stack leaves the staging S3 bucket behind: empty and delete that bucket by hand. |
 | `stacks` | A comma-separated list of the stacks to create, from `TactusDurableLongRunning`, `TactusEventDrivenDesk` and `TactusShortRunDesk`. Default `all`. Pass it as `-c stacks=TactusShortRunDesk` so that synthesizing and deploying touches only that stack's image instead of all three. |
 | `operator_policy_file` | Path to a Dogwood operator policy file on your machine. It is baked into the image as `/var/task/operator_policy.dw` and the function gets `TACTUS_OPERATOR_POLICY_PATH` pointing at it, so the operator layer is enforced in addition to the procedure's own policy. It needs Tactus 0.55.0 or newer, whose Lambda handlers read that variable. |
@@ -398,7 +546,7 @@ pip install -r requirements.txt
 cdk deploy TactusShortRunDesk -c openai_secret_id=tactus/openai-api-key
 ```
 
-The function reads the secret itself when a cold start begins (`TACTUS_MODEL_KEY_SECRET_ID`), so the key never appears in the function configuration or the CloudFormation template. Context values: `openai_secret_id` as above, `stack_name_suffix` and `bootstrap_qualifier` (see [Running several copies](#options-for-every-stack)), `tactus_requirement` (a pip requirement for Tactus, default `tactus[aws]`; use `git+https://...` to test an unreleased branch), and `ticks_enabled` (`false` to stop the schedule).
+The function reads the secret itself when a cold start begins (`TACTUS_MODEL_KEY_SECRET_ID`), so the key never appears in the function configuration or the CloudFormation template. Context values: `openai_secret_id` as above, `stack_name_prefix`, `stack_name_suffix` and `bootstrap_qualifier` (see [Running several copies](#options-for-every-stack)), `tactus_requirement` (a pip requirement for Tactus, default `tactus[aws]`; use `git+https://...` to test an unreleased branch), and `ticks_enabled` (`false` to stop the schedule).
 
 ### Send events
 
