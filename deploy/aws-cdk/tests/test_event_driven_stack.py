@@ -215,24 +215,14 @@ def test_forwarder_may_complete_callbacks_and_use_the_table_but_not_fail_callbac
         ]
 
 
-def test_only_the_reactive_function_and_the_forwarder_may_send_to_queues(template):
+def test_reactive_function_may_send_to_the_outbound_queue_only(template):
     send_statements = [
         statement for statement in all_policy_statements(template) if "sqs:SendMessage" in actions_of(statement)
     ]
-    queue_logical_names = sorted(
-        statement["Resource"]["Fn::GetAtt"][0] for statement in send_statements
-    )
-    assert len(queue_logical_names) == 2
-    assert queue_logical_names[0].startswith("InboundDeadLetterQueue")
-    assert queue_logical_names[1].startswith("OutboundQueue")
-
-
-def test_forwarder_dead_letters_rejected_messages_to_the_inbound_dead_letter_queue(template):
-    forwarder = find_function_by_handler_or_command(template, "event_forwarder.handler")
-    dead_letter_queue_url = forwarder["Environment"]["Variables"][
-        "TACTUS_FORWARDER_DEAD_LETTER_QUEUE_URL"
-    ]
-    assert dead_letter_queue_url["Ref"].startswith("InboundDeadLetterQueue")
+    assert len(send_statements) == 1
+    queue_logical_name = send_statements[0]["Resource"]["Fn::GetAtt"][0]
+    assert queue_logical_name.startswith("OutboundQueue")
+    assert "DeadLetter" not in queue_logical_name
 
 
 def test_sender_is_a_plain_python_function_without_credentials(template):
@@ -310,8 +300,31 @@ def test_image_build_context_contains_only_the_procedure_and_forwarder_sources(t
     )
     assert staged_files == [
         ".dockerignore",
-        "08-event-driven/01-reactive-refund-desk.tac",
+        "08-reactive-agents/01-short-run-support-agent.tac",
+        "09-reactive-procedures/01-reactive-refund-desk.tac",
         "deploy/aws-cdk/event_driven_function/Dockerfile",
         "deploy/aws-cdk/event_forwarder/event_forwarder.py",
         "deploy/aws-cdk/event_forwarder/event_mapping.py",
+        "deploy/aws-cdk/short_run_function/Dockerfile",
     ]
+
+
+def test_openai_secret_context_puts_the_key_into_the_reactive_function_environment_only():
+    template_with_secret = synthesize_template({"openai_secret_id": "acc-dogfood/openai"})
+    functions = template_with_secret.find_resources("AWS::Lambda::Function")
+    reactive_environments = [
+        function["Properties"]["Environment"]["Variables"]
+        for function in functions.values()
+        if "TACTUS_PROCEDURE_PATH" in function["Properties"].get("Environment", {}).get("Variables", {})
+    ]
+    assert len(reactive_environments) == 1
+    assert reactive_environments[0]["TACTUS_MODEL_KEY_SECRET_ID"] == "acc-dogfood/openai"
+    assert "OPENAI_API_KEY" not in reactive_environments[0]
+    assert "secretsmanager:GetSecretValue" in json.dumps(template_with_secret.to_json())
+
+
+def test_reactive_function_has_no_openai_key_without_the_secret_context(template):
+    functions = template.find_resources("AWS::Lambda::Function")
+    for function in functions.values():
+        variables = function["Properties"].get("Environment", {}).get("Variables", {})
+        assert "OPENAI_API_KEY" not in variables

@@ -10,6 +10,8 @@ from aws_cdk import aws_logs as logs
 from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
+from shared_options import operator_policy_build_argument, operator_policy_environment
+
 DEPLOY_DIRECTORY = Path(__file__).resolve().parent.parent
 DEFAULT_TACTUS_REQUIREMENT = "tactus[aws-durable]"
 FUNCTION_ALIAS_NAME = "live"
@@ -27,11 +29,10 @@ class DurableLongRunningStack(Stack):
         )
         openai_secret_id = self.node.try_get_context("openai_secret_id")
 
-        procedure_environment = {}
+        procedure_environment = dict(operator_policy_environment(self))
+        procedure_environment["DSPY_CACHEDIR"] = "/tmp/dspy_cache"
         if openai_secret_id:
-            procedure_environment["OPENAI_API_KEY"] = secretsmanager.Secret.from_secret_name_v2(
-                self, "OpenAiApiKeySecret", openai_secret_id
-            ).secret_value.unsafe_unwrap()
+            procedure_environment["TACTUS_MODEL_KEY_SECRET_ID"] = openai_secret_id
 
         self.approval_table = dynamodb.Table(
             self,
@@ -51,7 +52,7 @@ class DurableLongRunningStack(Stack):
             code=lambda_.DockerImageCode.from_image_asset(
                 str(DEPLOY_DIRECTORY / "function"),
                 platform=ecr_assets.Platform.LINUX_AMD64,
-                build_args={"TACTUS_REQUIREMENT": tactus_requirement},
+                build_args={"TACTUS_REQUIREMENT": tactus_requirement, **operator_policy_build_argument(self)},
             ),
             architecture=lambda_.Architecture.X86_64,
             memory_size=1024,
@@ -70,6 +71,10 @@ class DurableLongRunningStack(Stack):
                 removal_policy=RemovalPolicy.DESTROY,
             ),
         )
+        if openai_secret_id:
+            secretsmanager.Secret.from_secret_name_v2(
+                self, "OpenAiApiKeySecret", openai_secret_id
+            ).grant_read(self.procedure_function)
         self.procedure_function.role.add_managed_policy(
             iam.ManagedPolicy.from_aws_managed_policy_name(DURABLE_EXECUTION_POLICY_NAME)
         )
