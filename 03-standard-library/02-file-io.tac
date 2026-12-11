@@ -2,7 +2,7 @@
 Example: File I/O Operations
 
 Demonstrates reading and writing various file formats in Tactus.
-All file operations are restricted to the current working directory.
+All file operations are restricted to the procedure's own folder.
 
 Available libraries (via require):
 - tactus.io.file: Raw text read/write
@@ -14,7 +14,7 @@ Available libraries (via require):
 - tactus.io.excel: Excel spreadsheets (requires openpyxl)
 
 To run:
-  tactus run examples/52-file-io-basics.tac
+  tactus run 03-standard-library/02-file-io.tac --no-sandbox
 ]]--
 
 local csv = require("tactus.io.csv")

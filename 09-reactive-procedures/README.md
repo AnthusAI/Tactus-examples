@@ -32,6 +32,8 @@ tactus test 09-reactive-procedures/01-reactive-refund-desk.tac --mock
 
 This file is a byte-for-byte copy of [`examples/86-reactive-refund-desk.tac`](https://github.com/AnthusAI/Tactus/blob/develop/examples/86-reactive-refund-desk.tac) in the Tactus repository. A test in `deploy/aws-cdk/tests` checks that the copy has not drifted.
 
+Running with `--no-sandbox` means the procedure runs without a container; only run files you trust that way. See [TRUST_AND_FIT.md](../TRUST_AND_FIT.md).
+
 ## Running it on AWS
 
 The [`deploy/aws-cdk/`](../deploy/aws-cdk/README.md) directory contains a second CDK stack, `TactusEventDrivenDesk`, that runs this exact file as a Lambda durable function. Messages sent to an SQS queue, and events on an EventBridge rule, are written to a DynamoDB inbox and wake the sleeping function. The replies the outbox approves land on a second queue, where a small Lambda logs them, so the demo needs no email credentials. The deployment lives outside the numbered chapters, so the website does not ingest it.

@@ -4,7 +4,9 @@ Imagine you give an AI agent a refund tool and an email tool. Most of the time i
 
 A policy is a guarantee. It is a short list of rules, checked by the Tactus runtime before every action, that say what is allowed. The rules are written in [Dogwood](https://github.com/dogwood-policy/dogwood), a policy language that can also remember what already happened: "no second refund on the same order within 24 hours", "no email until a person approved it in the last hour", "at most three emails in ten minutes". A denied action never runs, and the agent is told why.
 
-Policy is enforced inside the Tactus runtime, so it applies whether or not you run in the Docker sandbox. It requires Tactus 0.54.0 or later.
+Policy is enforced inside the Tactus runtime, so it applies whether or not you run in the Docker sandbox. It requires Tactus 0.54.0 or later; these examples are verified against 0.56.0.
+
+Policy narrows what an agent and procedure code may do, but it runs in the same process as the procedure. It is a guardrail, not containment of hostile code: run procedures you do not trust in the Docker sandbox. See [TRUST_AND_FIT.md](../TRUST_AND_FIT.md) for the trust model, a threat model summary and when Tactus might not be the right tool.
 
 ## What You'll Learn
 
@@ -57,7 +59,7 @@ tactus test 07-policy/04-history-across-a-pause.tac --mock
 
 ### 05-procedure-code.tac
 
-Policy is not only for agents. Here the procedure itself writes files and calls a tool directly, and the policy lets it write only into `reports/` and notify only addresses at `example.com`. It needs no model at all.
+Policy is not only for agents. Here the procedure itself writes files and calls a tool directly, and the policy lets it write only into `reports/` (a path relative to the procedure's folder; in 0.56.0 `File` is confined to that folder when you run with `--no-sandbox`, and policy rules see paths in that relative form) and notify only addresses at `example.com`. It needs no model at all.
 
 ```bash
 tactus run 07-policy/05-procedure-code.tac --no-sandbox
