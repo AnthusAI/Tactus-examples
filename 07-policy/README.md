@@ -10,7 +10,7 @@ Policy is enforced inside the Tactus runtime, so it applies whether or not you r
 
 - Writing a `Policy([[ ... ]])` block next to your procedure, the way `Specification` holds your tests
 - Letting an operator add a second policy file with `--policy`, where both policies must allow an action
-- Rules that remember: counting events over a time window, requiring an approval first, blocking an action after something else happened
+- Rules that remember: counting events over a time window, adding up amounts over a time window, requiring an approval first, blocking an action after something else happened
 - Keeping that memory across a pause, even when the run resumes later in another process
 - Governing what procedure code does directly: file writes, direct tool calls, model calls
 - Testing policy with ordinary specifications, with no model and no API key
@@ -62,6 +62,45 @@ Policy is not only for agents. Here the procedure itself writes files and calls 
 ```bash
 tactus run 07-policy/05-procedure-code.tac --no-sandbox
 tactus test 07-policy/05-procedure-code.tac --mock
+```
+
+### 06-whole-order-refund-cap.tac
+
+Example 02 caps each refund. This one caps what a whole order can receive across several refunds. An agent is asked for 300.00 on one order and refunds it in steps. The operator's file, `policies/whole-order-refund-cap.dw`, forbids any single refund above 100.00 and forbids a further refund on an order once the refunds already made on that same order add up to 200.00 or more in the last 24 hours. Another order is counted separately, and a refused refund uses up none of the allowance.
+
+```bash
+tactus run 07-policy/06-whole-order-refund-cap.tac --policy 07-policy/policies/whole-order-refund-cap.dw
+tactus test 07-policy/06-whole-order-refund-cap.tac --mock
+```
+
+Use this shape when the harm is in the total, not in any one call: refunds, credits, payouts, anything where an agent could stay under a per-call limit and still drain an account by repeating itself. The rule is a `sum` over the refund responses that carry the same `order_id` as the request being decided:
+
+```
+20000 <= sum refunded_so_far for (refunded_so_far: Long), (t: Timepoint). where (
+    formerly within 24h (
+        Tactus::Action::"refund"::response{
+            input.order_id: context.input.order_id,
+            input.amount_in_cents: refunded_so_far
+        } && tp(t)
+    )
+)
+```
+
+What Dogwood can and cannot say here (checked with dogwood-aws 1.2.0 and Tactus 0.56.0), so that the example does not promise more than it does:
+
+- **The window is at most 24 hours.** Dogwood rejects a longer `within`, so "the whole order" means the last 24 hours, not the order's lifetime. A refund 25 hours after the others is not counted. For a lifetime cap, enforce it in the refund tool or the system behind it as well.
+- **The total can overshoot the cap by less than one refund.** Dogwood does not add inside a comparison, so a rule cannot ask "would this refund take the total past 200.00?". It can only ask "has 200.00 already been refunded?". With a per-refund cap of 100.00, the most an order can receive is 299.99 (199.99 refunded, then one more refund of 100.00). The last scenario in the example shows it. To make the hard maximum exactly M, set the total threshold to `M - per_refund_cap + 1`; here, for a hard maximum of 200.00, use 10001 cents. This is why the per-refund rule belongs beside the total rule.
+- **Amounts are whole cents.** `sum` adds `Long` values, not decimals, so the tool takes `amount_in_cents` as a `field.integer`. A `field.number` amount cannot be summed.
+- **It counts refunds that returned.** The sum reads `response` events, so a refund that was denied or raised does not count, and a tool that does the refund and then fails would not be counted. Refunds in `error` events cannot be added in the same rule. If your refund tool can fail after acting, make it fail before acting or return the error instead.
+- **It counts the history of one run.** The history is kept for a run, across its pauses (see example 07), and for a reactive session across its runs. Two unrelated `tactus run` commands do not share a history.
+
+### 07-refunds-across-an-approval.tac
+
+The same operator file, with no model. The procedure refunds an order twice, asks a person whether to refund it once more, and pauses. After the answer the third refund is denied by `whole_order_cap`, because the two refunds before the pause still count. This is the procedure the [durable Lambda walkthrough](../deploy/aws-cdk/README.md#walkthrough-a-durable-stack-under-an-operator-policy) deploys.
+
+```bash
+tactus run 07-policy/07-refunds-across-an-approval.tac --policy 07-policy/policies/whole-order-refund-cap.dw
+tactus test 07-policy/07-refunds-across-an-approval.tac --mock
 ```
 
 ## Inspecting a policy
