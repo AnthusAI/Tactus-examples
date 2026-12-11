@@ -28,5 +28,5 @@ def test_walkthrough_procedure_calls_no_model():
     assert "Agent {" not in WALKTHROUGH_PROCEDURE_PATH.read_text()
 
 
-def test_walkthrough_marks_unverified_aws_output():
-    assert "AWS-VERIFY-PENDING" in walkthrough_section_text()
+def test_walkthrough_has_no_unverified_aws_output_left():
+    assert "AWS-VERIFY-PENDING" not in walkthrough_section_text()

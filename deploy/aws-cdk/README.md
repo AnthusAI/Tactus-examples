@@ -84,7 +84,7 @@ Nobody can sign up on their own. Create each approver, who gets a temporary pass
 POOL_ID=$(aws cloudformation describe-stacks --stack-name TactusDurableLongRunning \
   --query "Stacks[0].Outputs[?OutputKey=='ApproverUserPoolId'].OutputValue" --output text)
 aws cognito-idp admin-create-user --user-pool-id "$POOL_ID" --username ryan \
-  --user-attributes Name=email,Value=ryan@example.com Name=email_verified,value=true
+  --user-attributes Name=email,Value=ryan@example.com Name=email_verified,Value=true
 ```
 
 The page signs in directly against Cognito with the username and password (the app client allows `USER_PASSWORD_AUTH`), and sends the resulting access token as the bearer token. The forwarder asks Cognito who the token belongs to on every request, so expired, revoked and other-pool tokens are refused (`401`). Every signed-in approver can answer every request. Per-request authorization and a two-approver rule are not built yet.
@@ -130,7 +130,7 @@ A paused durable execution is pinned to the function version that started it. If
 
 Imagine you run a refund procedure for other people's customers and you, the operator, want a limit that the procedure's author cannot edit away: no order may receive more than about 200.00 in refunds in a day, however many separate refunds it takes. This walkthrough deploys the durable stack with that limit, watches it deny a refund, and shows the one trap: a paused run keeps the old limit after you tighten it.
 
-It uses [`07-policy/07-refunds-across-an-approval.tac`](../../07-policy/07-refunds-across-an-approval.tac) (see the [policy chapter](../../07-policy/README.md)), which refunds an order twice, asks a person to approve a third refund, and pauses. It calls no model, so it needs no OpenAI key. Output marked `AWS-VERIFY-PENDING` could not be produced without an AWS account and is to be filled in from a real run.
+It uses [`07-policy/07-refunds-across-an-approval.tac`](../../07-policy/07-refunds-across-an-approval.tac) (see the [policy chapter](../../07-policy/README.md)), which refunds an order twice, asks a person to approve a third refund, and pauses. It calls no model, so it needs no OpenAI key. The outputs shown below come from a real run on 11 December 2026 (us-east-2).
 
 ### 1. The policy file
 
@@ -189,8 +189,7 @@ aws lambda get-function-configuration --function-name "${FUNCTION_NAME}:live" \
   --query "Environment.Variables.TACTUS_OPERATOR_POLICY_PATH"
 ```
 
-<!-- AWS-VERIFY-PENDING -->
-Expected output, once verified: `"/var/task/operator_policy.dw"`
+Output: `"/var/task/operator_policy.dw"`
 
 ### 3. Start a run and let it hit the cap
 
@@ -199,16 +198,24 @@ Start a run for order `A100`:
 ```bash
 aws lambda invoke --function-name "${FUNCTION_NAME}:live" --invocation-type Event \
   --cli-binary-format raw-in-base64-out --payload '{"order_id": "A100"}' response.json
-aws logs tail "/aws/lambda/$FUNCTION_NAME" --since 10m | grep -E "Durable approval requested|POLICY"
+LOG_GROUP=$(aws lambda get-function-configuration --function-name "$FUNCTION_NAME" \
+  --query LoggingConfig.LogGroup --output text)
+aws logs tail "$LOG_GROUP" --since 10m | grep -E "Durable approval requested|POLICY"
 ```
 
-The run makes its two refunds (both permitted by `baseline`), then pauses at the person's approval, and the log shows the `callback_id`. <!-- AWS-VERIFY-PENDING --> Approve it from the approvals page or with the `curl` command in [Approve](#approve). The third refund is then checked against the two made before the pause:
+The run makes its two refunds (both permitted by `baseline`), then pauses at the person's approval, and the log shows the `callback_id` (the function's log group is a generated name, not `/aws/lambda/<function>`, which is why the command reads it from the function's configuration):
+
+```
+"message": "Durable approval requested: execution=arn:...:durable-execution/... callback_id=Ab9hZXjM... action_key=None type=approval message=Refund order A100 once more?", "logger": "tactus.adapters.aws_durable.approval_channel"
+```
+
+Approve it from the approvals page or with the `curl` command in [Approve](#approve). The third refund is then checked against the two made before the pause:
 
 ```
 [POLICY] deny refund requested by procedure code (operator: whole_order_cap)
 ```
 
-That line is what Tactus prints when the same procedure runs locally (`tactus run 07-policy/07-refunds-across-an-approval.tac --policy 07-policy/policies/whole-order-refund-cap.dw`). In CloudWatch it arrives as a JSON log record whose message contains the same text. <!-- AWS-VERIFY-PENDING -->
+That line is what Tactus prints when the same procedure runs locally (`tactus run 07-policy/07-refunds-across-an-approval.tac --policy 07-policy/policies/whole-order-refund-cap.dw`). In CloudWatch it arrives as a JSON log record whose message contains the same text, with `"logger": "tactus.policy.layered_decision_point"`.
 
 ### 4. What a denied call looks like
 
@@ -218,10 +225,10 @@ The procedure turns the denial into an ordinary result instead of failing. The e
 {"approved": true, "refunds_made": 2, "last_refund_result": "Denied by policy (operator: whole_order_cap)"}
 ```
 
-That is the result of the same procedure run locally. To read it from the execution on AWS (`<arn>` comes from `aws lambda list-durable-executions-by-function --function-name "$FUNCTION_NAME"`): <!-- AWS-VERIFY-PENDING -->
+That is the result of the same procedure run locally. To read it from the execution on AWS (`<arn>` comes from `aws lambda list-durable-executions-by-function --function-name "$FUNCTION_NAME"`). Add `--output text` to get the JSON without escapes; the key order can differ between runs:
 
 ```bash
-aws lambda get-durable-execution --durable-execution-arn <arn> --query Result
+aws lambda get-durable-execution --durable-execution-arn <arn> --query Result --output text
 ```
 
 A denied step is saved as a succeeded step with a `policy_denial` entry, not as a failed step, so a replay raises the same denial again. The execution history shows it:
@@ -231,7 +238,7 @@ aws lambda get-durable-execution-history --durable-execution-arn <arn> --include
   | grep -E "policy_denial|whole_order_cap"
 ```
 
-<!-- AWS-VERIFY-PENDING -->
+The match is the saved step result, for example `"policy_denial":{"t":"m","v":{"message":{"t":"s","v":"Denied by policy (operator: whole_order_cap)"},"action_name":{"t":"s","v":"refund"}}}`, next to the `deciding_rules_by_layer` entry that names operator rule `whole_order_cap` and author rule `baseline`.
 
 ### 5. Verify the policy is the one you meant
 
@@ -251,7 +258,7 @@ aws lambda invoke --function-name "${FUNCTION_NAME}:live" --invocation-type Even
 cdk deploy TactusDurableLongRunning -c operator_policy_file=../../07-policy/policies/whole-order-refund-cap.dw
 ```
 
-Approve the paused run. A fresh run on the new policy refuses its third refund. The paused run does not: it is pinned to the function version it started on, and that version holds the old policy file, so its third refund goes through and `refunds_made` is `3`. There is no error and no policy-changed message, because the check for a changed policy covers one function version, not a redeploy. <!-- AWS-VERIFY-PENDING -->
+Approve the paused run. A fresh run on the new policy refuses its third refund. The paused run does not: it is pinned to the function version it started on, and that version holds the old policy file, so its third refund goes through and `refunds_made` is `3`. There is no error and no policy-changed message, because the check for a changed policy covers one function version, not a redeploy. Observed: the paused run for `C300` finished with `{"last_refund_result": "Refunded 10000 cents on order C300", "approved": true, "refunds_made": 3}`, while a fresh run for `D400` on the new version ended with `Denied by policy (operator: whole_order_cap)` and `refunds_made` 2.
 
 Before you tighten a policy, list the runs in flight and stop those that should not resume under the old rules:
 
@@ -260,9 +267,11 @@ tactus durable runs --function "$FUNCTION_NAME" --alias live
 tactus durable stop-runs --function "$FUNCTION_NAME" --older-than-alias
 ```
 
-`runs` shows each running or paused execution, the version it will resume on, and whether that is the alias's current version. `stop-runs --older-than-alias` stops the others after asking. Stopping them also lets CloudFormation delete the old function version; otherwise the deploy waits in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` (see [Redeploying while executions are in flight](#redeploying-while-executions-are-in-flight)). <!-- AWS-VERIFY-PENDING -->
+`runs` shows each running or paused execution, the version it will resume on, and whether that is the alias's current version. `stop-runs --older-than-alias` stops the others after asking. Stopping them also lets CloudFormation delete the old function version; otherwise the deploy waits in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` (see [Redeploying while executions are in flight](#redeploying-while-executions-are-in-flight)). With one run left paused on the old version, CloudFormation retried deleting the version three times over about 37 minutes, each attempt failing with `NotStabilized`, and then finished as `UPDATE_COMPLETE` with the old version left outside the stack. When the paused run finished during cleanup, cleanup completed about 2.5 minutes later.
 
-When you are done, run `git checkout function/procedure.tac` and `cdk destroy TactusDurableLongRunning`.
+`runs` printed `"alias": "live", "current_version": "4"` and a run with `"status": "RUNNING", "version": "3", "on_current_version": false`, then: `1 run(s) will resume on an older version, under that version's policy, not the current one.` `stop-runs` asked `Stop these 1 execution(s)? [y/N]` and printed `Stopped <execution id>`.
+
+When you are done, run `git checkout function/procedure.tac` and `cdk destroy TactusDurableLongRunning`. Stop every durable execution first. If you created a bootstrap stack just for the test, its container repository must be emptied before the toolkit stack can be deleted, as well as its S3 bucket.
 
 ## Options for every stack
 
