@@ -42,6 +42,10 @@ Examples are organized hierarchically using numbered prefixes for natural file o
 - **Chapter README**: Overview of examples in that chapter with paragraph descriptions
 - **Example README**: Full explanation for folder-based examples only
 
+## Trust, threat model and when to use Tactus
+
+Before running an example you did not write, or adapting one for real work, read [TRUST_AND_FIT.md](TRUST_AND_FIT.md): who Tactus trusts, what procedure code can reach under `--no-sandbox` in 0.56.0, a threat model summary, and when Tactus might not be the right tool.
+
 ## Running Examples
 
 Execute any example with the Tactus CLI:
@@ -126,7 +130,7 @@ When adding examples:
 ## Requirements
 
 - Python 3.11+
-- Tactus CLI: `pip install tactus`
+- Tactus CLI: `pip install tactus` (these examples are verified against Tactus 0.56.0)
 - Optional extras for trainable Model examples:
   - scikit-learn trainer + Hugging Face datasets: `pip install tactus[ml]`
   - Hugging Face Transformers trainer: `pip install tactus[hf]`

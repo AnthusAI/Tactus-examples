@@ -32,7 +32,7 @@ Comprehensive demonstration of file I/O operations across different formats. Thi
 - Processing data with Lua table operations
 - Writing results to multiple formats (CSV, JSON, text)
 - Using `require()` to import I/O libraries (`tactus.io.csv`, `tactus.io.json`, `tactus.io.file`)
-- Relative file paths from procedure directory
+- Relative file paths, resolved against the procedure's folder (not the folder you run from). In 0.56.0 `tactus.io` stays inside that folder, and `File` does too unless the operator passes `--allow-files`; see [TRUST_AND_FIT.md](../TRUST_AND_FIT.md)
 - Working with the gitignored `output/` folder
 
 File I/O is crucial for workflows that process datasets, generate reports, or integrate with external systems. This example demonstrates the consistent API across different file formats.
