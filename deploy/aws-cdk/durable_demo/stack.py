@@ -13,7 +13,7 @@ from constructs import Construct
 from shared_options import operator_policy_build_argument, operator_policy_environment
 
 DEPLOY_DIRECTORY = Path(__file__).resolve().parent.parent
-DEFAULT_TACTUS_REQUIREMENT = "tactus[aws-durable]"
+DEFAULT_TACTUS_REQUIREMENT = "tactus[aws-durable]>=0.55.0"
 FUNCTION_ALIAS_NAME = "live"
 DURABLE_EXECUTION_TIMEOUT = Duration.days(2)
 DURABLE_EXECUTION_RETENTION = Duration.days(14)

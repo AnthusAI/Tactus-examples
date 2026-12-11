@@ -1,6 +1,6 @@
 FROM public.ecr.aws/lambda/python:3.13
 
-ARG TACTUS_REQUIREMENT="tactus[aws]"
+ARG TACTUS_REQUIREMENT="tactus[aws]>=0.55.0"
 ARG OPERATOR_POLICY_BASE64=""
 
 RUN if echo "${TACTUS_REQUIREMENT}" | grep -q "git+"; then dnf install -y git && dnf clean all; fi

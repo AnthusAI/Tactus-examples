@@ -18,7 +18,7 @@ from shared_options import operator_policy_build_argument, operator_policy_envir
 DEPLOY_DIRECTORY = Path(__file__).resolve().parent.parent
 REPOSITORY_ROOT_DIRECTORY = DEPLOY_DIRECTORY.parent.parent
 IMAGE_DOCKERFILE_PATH = "deploy/aws-cdk/event_driven_function/Dockerfile"
-DEFAULT_TACTUS_REQUIREMENT = "tactus[aws-durable]"
+DEFAULT_TACTUS_REQUIREMENT = "tactus[aws-durable]>=0.55.0"
 FUNCTION_ALIAS_NAME = "live"
 INBOX_IDENTIFIER = "refund-desk"
 DURABLE_EXECUTION_NAME = "refund-desk-main"
