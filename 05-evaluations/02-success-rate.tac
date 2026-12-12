@@ -51,7 +51,11 @@ Procedure {
         local completed = false
 
         if done.called() then
+<<<<<<< HEAD
             output = done.last_call().args.reason or "Task completed" or "TASK_COMPLETE: (no output provided)"
+=======
+            output = done.last_call().args.reason or "TASK_COMPLETE: (no output provided)"
+>>>>>>> ccdceeb99594ed7398f400ab655d03036c8b49fc
             completed = true
             Log.info("Task completed", {output = output})
         else
