@@ -49,8 +49,7 @@ DECISION PRIMITIVE
 ================================================================================
 
 A Decision asks closed questions about evidence and returns calibrated answers.
-It does not write text. Examples: 10-decisions/. Requires a Tactus release that
-includes `Decision` (not in 0.56.0).
+It does not write text. Examples: 10-decisions/. Requires Tactus 0.57.0 or later.
 
 Canonical block and call pattern:
 

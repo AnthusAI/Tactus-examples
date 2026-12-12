@@ -138,7 +138,7 @@ When adding examples:
   - scikit-learn trainer + Hugging Face datasets: `pip install tactus[ml]`
   - Hugging Face Transformers trainer: `pip install tactus[hf]`
 - API keys (for running examples against real APIs): Set `OPENAI_API_KEY` environment variable
-- The [10-decisions](10-decisions/) chapter needs a Tactus release that includes `Decision`; it is on the Tactus branch `claude/project-thread-9jia04` and not yet released. Its real runs need `TYPESAFE_API_KEY` or `OPENAI_API_KEY`
+- The [10-decisions](10-decisions/) chapter needs Tactus 0.57.0 or later, the first release with `Decision`. Its real runs need `TYPESAFE_API_KEY` or `OPENAI_API_KEY`
 
 ## Links
 

@@ -4,7 +4,7 @@ Imagine a support inbox. Before a drafted reply goes out, you want to know one t
 
 A decision model does that. You give it some evidence (a message, a record, a conversation) and a set of closed questions, and it returns one calibrated answer per question: a probability for a yes or no question, one of your options for a choice, a level on your scale for a score. It does not write text. In Tactus, a `Decision` block declares the questions once, and calling it sends the evidence and every question in a single request.
 
-These examples need a Tactus release that includes `Decision`. It is on the Tactus branch `claude/project-thread-9jia04` and has not been released yet, so the released Tactus on PyPI cannot run this chapter.
+These examples need Tactus 0.57.0 or later, the first release with `Decision`.
 
 ## What You'll Learn
 
