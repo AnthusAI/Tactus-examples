@@ -53,7 +53,7 @@ Procedure {
         -- Extract the summary from the done tool call
         local summary = "N/A"
         if done.called() then
-            summary = done.last_result() or "Task completed"
+            summary = done.last_call().args.reason or "Task completed"
             Log.info("Bedrock test complete!", {summary = summary})
         else
             Log.warn("Test incomplete - done tool not called")

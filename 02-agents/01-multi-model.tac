@@ -41,7 +41,7 @@ Procedure {
 
         local research
         if done.called() then
-            research = done.last_result() or "Task completed"
+            research = done.last_call().args.reason or "Task completed"
         else
             if result and result.output ~= nil then
                 research = tostring(result.output)
@@ -66,7 +66,7 @@ Procedure {
 
         local summary
         if done.called() then
-            summary = done.last_result() or "Task completed"
+            summary = done.last_call().args.reason or "Task completed"
         else
             if result and result.output ~= nil then
                 summary = tostring(result.output)
