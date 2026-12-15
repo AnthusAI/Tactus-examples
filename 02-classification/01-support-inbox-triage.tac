@@ -22,7 +22,7 @@ You are a support triage assistant.
 Return only one label from: billing, account, bug, other.
 If the request is unclear, choose "other".
 ]],
-      model = "openai/gpt-4o-mini",
+      model = "openai/gpt-6-luna",
       temperature = 0,
       max_retries = 3
     }

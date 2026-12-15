@@ -26,7 +26,7 @@ Procedure {
       method = "llm",
       classes = {"billing", "account", "bug", "other"},
       prompt = "Classify this support message into one label: billing, account, bug, other.",
-      model = "openai/gpt-4o-mini",
+      model = "openai/gpt-6-luna",
       temperature = 0,
       max_retries = 3
     }

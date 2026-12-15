@@ -5,7 +5,7 @@
 local done = require("tactus.tools.done")
 
 greeter = Agent {
-    model = "openai/gpt-4o-mini",
+    model = "openai/gpt-6-luna",
     system_prompt = [[You are a friendly greeter.
 
 Generate a warm, personalized greeting for the given name.

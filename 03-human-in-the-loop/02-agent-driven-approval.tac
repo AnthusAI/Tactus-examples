@@ -63,7 +63,7 @@ Toolset "hitl_approval" {
 -- Define deployment review agent
 -- The agent decides when to call ask_approval based on its instructions
 deployment_reviewer = Agent {
-    model = "openai/gpt-4o-mini",
+    model = "openai/gpt-6-luna",
     tool_choice = "required",
 
     system_prompt = [[You are a deployment review assistant.

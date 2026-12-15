@@ -7,7 +7,7 @@ local done = require("tactus.tools.done")
 
 -- Agent definition
 completer = Agent {
-    model = "openai/gpt-4o-mini",
+    model = "openai/gpt-6-luna",
     system_prompt = [[You are a helpful assistant that completes tasks.
 
 CRITICAL INSTRUCTIONS:

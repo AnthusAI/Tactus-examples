@@ -4,7 +4,7 @@
 
 -- Simple agent that just writes text (no tools needed for streaming demo)
 storyteller = Agent {
-    model = "openai/gpt-4o-mini",
+    model = "openai/gpt-6-luna",
     system_prompt = [[You are a creative storyteller. Write engaging short stories.
 
 When asked to write a story:
