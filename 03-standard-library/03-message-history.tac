@@ -3,7 +3,7 @@
 -- Aligned with pydantic-ai's message_history concept
 
 chatbot = Agent {
-    model = "openai/gpt-4o-mini",
+    model = "openai/gpt-6-luna",
     system_prompt = "You are a helpful chatbot. Answer questions concisely.",
 }
 

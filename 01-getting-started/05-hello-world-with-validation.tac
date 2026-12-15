@@ -2,7 +2,7 @@
 -- This example demonstrates the formal Procedure structure with schema validation
 
 World = Agent {
-  model = "openai/gpt-4o-mini",
+  model = "openai/gpt-6-luna",
   system_prompt = "Your name is World. Greet users in a friendly manner."
 }
 
